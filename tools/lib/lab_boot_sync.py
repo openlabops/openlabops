@@ -34,7 +34,7 @@ if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
 from core.config import get_gitea_url, get_repo_owner, get_cluster_prefix, get_ansible_user
-from core.gitea_api import load_gitea_token, gitea_dispatch
+from core.gitea_api import load_gitea_token, gitea_dispatch, fetch_repo_raw
 from core.lockout import get_sync_stamp_file
 from core.i18n import t
 from core.version import get_local_version
@@ -122,6 +122,43 @@ def clear_lockout() -> None:
         stamp_file.unlink(missing_ok=True)
     except Exception:
         pass
+
+
+def get_local_token_sha() -> str:
+    """計算本機 .gitea_token 之 SHA256 前 12 碼指紋"""
+    import hashlib
+    try:
+        tok = load_gitea_token()
+        if tok:
+            return hashlib.sha256(tok.strip().encode("utf-8")).hexdigest()[:12]
+    except Exception:
+        pass
+    return ""
+
+
+def get_remote_expected_token_sha() -> str:
+    """從 *-secrets/token-sync/status.json 取得最新期望之 BOT_TOKEN 指紋"""
+    prefix = get_cluster_prefix() or "openlab"
+    try:
+        raw = fetch_repo_raw(f"{prefix}-secrets", "token-sync/status.json")
+        if raw:
+            data = json.loads(raw)
+            return str(data.get("current_token_sha", "")).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def dispatch_token_sync(target_host: str, wait: bool = False, timeout: int = 120) -> bool:
+    """透過 Gitea Actions 觸發 deploy-ops-tools.yml 以更新節點 .gitea_token"""
+    prefix = get_cluster_prefix() or "openlab"
+    return gitea_dispatch(
+        workflow_file="deploy-ops-tools.yml",
+        payload={"ref": "main", "inputs": {"target_hosts": target_host}},
+        action_repo=f"{prefix}-workflows",
+        wait=wait,
+        timeout=timeout,
+    )
 
 
 def dispatch_key_sync(target_host: str, target_user: str = "", source_sha: str = "", wait: bool = False, timeout: int = 120) -> bool:
@@ -217,25 +254,42 @@ def main():
 
     local_sha = get_last_synced_commit()
     remote_sha = get_remote_head_commit()
+    local_tok_sha = get_local_token_sha()
+    remote_tok_sha = get_remote_expected_token_sha()
 
     print(f"[•] Target Node            : {hostname}")
     print(f"[•] Target User            : {target_user}")
     print(f"[•] Local Secrets SHA      : {local_sha or 'NONE'}")
     print(f"[•] Remote Secrets HEAD SHA: {remote_sha or 'UNREACHABLE'}")
+    print(f"[•] Local Token SHA        : {local_tok_sha or 'NONE'}")
+    print(f"[•] Expected Token SHA     : {remote_tok_sha or 'UNSET'}")
+
+    key_ok = bool(local_sha and remote_sha and local_sha == remote_sha)
+    tok_ok = (not remote_tok_sha) or (bool(local_tok_sha) and local_tok_sha == remote_tok_sha)
 
     if args.check:
-        if local_sha and remote_sha and local_sha == remote_sha:
-            print("  [✓] Key state is up to date (Local matches Remote).")
+        if key_ok and tok_ok:
+            print("  [✓] Key & Token state are up to date (Local matches Remote).")
             sys.exit(0)
         else:
-            print("  [!] Key state drift detected or unverified.")
+            print("  [!] Key or Token state drift detected or unverified.")
             sys.exit(1)
 
-    # 1. 比對 Secrets Git Commit SHA：若一致代表公鑰已是最新版
-    if not args.force and local_sha and remote_sha and local_sha == remote_sha:
-        print("  [✓] Local SHA matches secrets HEAD. Key state is up to date.")
+    # 1. 比對 Secrets Git Commit SHA 與 Token SHA：若皆一致代表無須同步
+    if not args.force and key_ok and tok_ok:
+        print("  [✓] Local SHA & Token SHA match remote. State is up to date.")
         release_lockout(local_sha)
         print(f"  [✓] Node Synchronization Released. Lockout cleared: {stamp_file}")
+        print("=" * 65)
+        sys.exit(0)
+
+    if args.force or not tok_ok:
+        print("[•] Token Drift Detected (or force): Dispatching deploy-ops-tools.yml...")
+        dispatch_token_sync(target_host=hostname, wait=args.wait, timeout=args.timeout)
+
+    if not args.force and key_ok:
+        release_lockout(local_sha)
+        print("  [✓] Key state up to date; Token sync dispatched.")
         print("=" * 65)
         sys.exit(0)
 
