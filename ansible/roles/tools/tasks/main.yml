@@ -195,6 +195,26 @@
 # ------------------------------------------------------------------------------
 # 4. 權限標準化 (確保一般使用者與 root 皆可無障礙執行)
 # ------------------------------------------------------------------------------
+- name: 讀取控制端工具版本號 (自動解參考符號連結)
+  ansible.builtin.slurp:
+    src: "{{ resolved_control_tools }}/VERSION"
+  delegate_to: localhost
+  become: false
+  register: slurped_tools_version
+  when: resolved_control_tools | default('') != ''
+  failed_when: false
+
+- name: 確保 VERSION 以實體檔案落地 ({{ tools_install_dir }}/VERSION)
+  ansible.builtin.copy:
+    content: "{{ slurped_tools_version.content | b64decode | trim }}\n"
+    dest: "{{ tools_install_dir }}/VERSION"
+    mode: '0644'
+    owner: root
+    group: root
+    force: true
+  when: slurped_tools_version is defined and slurped_tools_version.content is defined
+  failed_when: false
+
 - name: 確保 VERSION 檔案具備全域唯讀權限 (0644)
   ansible.builtin.file:
     path: "{{ tools_install_dir }}/VERSION"
