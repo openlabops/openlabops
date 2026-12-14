@@ -49,7 +49,7 @@ jobs:
             BOT_TOKEN_VAL=$(cat /tmp/token-sync-secrets/token-sync/bot.token | tr -d '\r\n')
           fi
           if [ -z "$BOT_TOKEN_VAL" ]; then rm -rf /tmp/token-sync-secrets; exit 0; fi
-          TOKEN_SHA=$(printf "%s" "$BOT_TOKEN_VAL" | sha256sum | cut -c1-12)
+          export TOKEN_SHA=$(printf "%s" "$BOT_TOKEN_VAL" | sha256sum | cut -c1-12)
           python3 - <<'PY'
           import json, os
           from datetime import datetime, timezone
