@@ -69,6 +69,7 @@
     - "/tmp/{{ tools_suite_name }}-secrets/token-sync/bot.token"
     - "{{ lookup('env', 'HOME') }}/{{ tools_suite_name }}-secrets/token-sync/bot.token"
     - "{{ token_config_dir }}/.gitea_token"
+    - "{{ tools_install_dir }}/.gitea_token"
   register: local_gitea_token_stats
   when: (ops_gitea_token | default('')) == ''
 
@@ -104,23 +105,35 @@
   when: (effective_gitea_token | default('')) != ''
   failed_when: false
 
-- name: 檢查自動化帳號家目錄是否存在 (/home/{{ ansible_user | default('ansible') }})
-  ansible.builtin.stat:
-    path: "/home/{{ ansible_user | default('ansible') }}"
-  register: ansible_user_home_stat
+- name: 檢查自動化帳號是否存在 ({{ ansible_user | default('ansible') }})
+  ansible.builtin.raw: "id {{ ansible_user | default('ansible') }} >/dev/null 2>&1"
+  register: ansible_user_id_check
+  changed_when: false
+  failed_when: false
   when: (effective_gitea_token | default('')) != ''
 
-- name: 部署受限 Gitea Token 至自動化帳號 (/home/{{ ansible_user | default('ansible') }}/.gitea_token)
+- name: 部署受限 Gitea Token 至自動化帳號 ({{ token_config_dir }}/.gitea_token.{{ ansible_user | default('ansible') }})
   ansible.builtin.copy:
     content: "{{ effective_gitea_token }}\n"
-    dest: "/home/{{ ansible_user | default('ansible') }}/.gitea_token"
+    dest: "{{ token_config_dir }}/.gitea_token.{{ ansible_user | default('ansible') }}"
     owner: "{{ ansible_user | default('ansible') }}"
     group: root
     mode: '0600'
   no_log: true
   when:
     - (effective_gitea_token | default('')) != ''
-    - ansible_user_home_stat.stat.exists | default(false)
+    - (ansible_user_id_check.rc | default(1)) == 0
+  failed_when: false
+
+- name: 清理舊路徑殘留之 .gitea_token (統一收斂至 {{ token_config_dir }})
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ tools_install_dir }}/.gitea_token"
+    - "/home/{{ ansible_user | default('ansible') }}/.gitea_token"
+    - "/usr/home/{{ ansible_user | default('ansible') }}/.gitea_token"
+  when: (effective_gitea_token | default('')) != ''
   failed_when: false
 
 # ------------------------------------------------------------------------------

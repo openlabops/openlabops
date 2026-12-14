@@ -6,7 +6,7 @@
 tools_suite_name: "{{ cluster_tools_name | default('openlab') }}"
 tools_install_dir: "/usr/local/bin/{{ tools_suite_name }}"
 bin_symlink_dir: "/usr/local/bin"
-token_config_dir: "{{ tools_install_dir }}"
+token_config_dir: "/usr/local/etc/{{ tools_suite_name }}"
 
 tools_gitea_url: "{{ gitea_url | default('http://gitea.lab') }}"
 tools_repo_owner: "{{ repo_owner | default('OpenLabOps') }}"

@@ -277,13 +277,19 @@ def get_repo_owner() -> str:
 
 
 def get_token_file() -> str:
-    default_token = "/usr/local/bin/openlab/.gitea_token"
-    configured = load_config().get("gitea", {}).get("token_file", default_token)
-    if os.path.exists(configured):
-        return configured
-    user_token = os.path.expanduser("~/.gitea_token")
-    if os.path.exists(user_token):
-        return user_token
+    prefix = get_cluster_prefix()
+    etc_token = f"/usr/local/etc/{prefix}/.gitea_token"
+    etc_user_token = f"/usr/local/etc/{prefix}/.gitea_token.{get_ansible_user()}"
+    configured = load_config().get("gitea", {}).get("token_file", etc_token)
+    for candidate in (
+        configured,
+        etc_token,
+        etc_user_token,
+        f"/usr/local/bin/{prefix}/.gitea_token",
+        os.path.expanduser("~/.gitea_token"),
+    ):
+        if candidate and os.path.exists(candidate) and os.access(candidate, os.R_OK):
+            return candidate
     return configured
 
 

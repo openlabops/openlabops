@@ -48,6 +48,9 @@ def load_gitea_token() -> str:
 
     candidates = [
         TOKEN_FILE,
+        "/usr/local/etc/openlab/.gitea_token",
+        f"/usr/local/etc/openlab/.gitea_token.{get_ansible_user()}",
+        "/usr/local/bin/openlab/.gitea_token",
         os.path.expanduser("~/.gitea_token"),
     ]
     for candidate in candidates:

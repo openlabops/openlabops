@@ -261,11 +261,8 @@ def check_tools_health(quick: bool = False) -> dict:
     # 檢查 Gitea Token 狀態與權限
     token_val = load_gitea_token()
     token_status = "未設置"
-    token_file = get_path("token_file", "/usr/local/bin/openlab/.gitea_token")
-    if not os.path.exists(token_file):
-        user_token = os.path.expanduser("~/.gitea_token")
-        if os.path.exists(user_token):
-            token_file = user_token
+    from core.config import get_token_file
+    token_file = get_token_file()
     if os.path.exists(token_file):
         mode = stat.S_IMODE(os.stat(token_file).st_mode)
         if mode == 0o600:

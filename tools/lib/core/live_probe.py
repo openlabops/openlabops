@@ -277,8 +277,14 @@ for _cf in ("/etc/openlab/last_synced_commit", "/etc/openlab/last_synced_commit"
         except Exception:
             pass
 
+import glob as _glob
 token_sha = ""
-for _tf in ("/usr/local/bin/openlab/.gitea_token", "/usr/local/bin/openlab/.gitea_token", os.path.expanduser("~/.gitea_token")):
+_token_candidates = (
+    sorted(_glob.glob("/usr/local/etc/openlab/.gitea_token*"))
+    + sorted(_glob.glob("/usr/local/etc/openlab/.gitea_token*"))
+    + ["/usr/local/bin/openlab/.gitea_token", "/usr/local/bin/openlab/.gitea_token", os.path.expanduser("~/.gitea_token")]
+)
+for _tf in _token_candidates:
     if os.path.exists(_tf):
         try:
             _tv = open(_tf, "r", encoding="utf-8").read().strip()
