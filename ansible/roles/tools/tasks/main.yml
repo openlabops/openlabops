@@ -139,7 +139,7 @@
 
 - name: 同步控制端 engine、lang 與 docs 目錄至目標節點 ({{ tools_install_dir }})
   ansible.posix.synchronize:
-    src: "{{ item.item }}/"
+    src: "{{ playbook_dir }}/../../{{ item.item }}/"
     dest: "{{ tools_install_dir }}/{{ item.item | basename }}/"
     delete: no
     rsync_opts:

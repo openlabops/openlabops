@@ -107,6 +107,12 @@
       when: ansible_facts['os_family'] in ['PhotonOS', 'VMware Photon OS']
       ignore_errors: true
 
+    - name: 確保 BSD 套件管理器與索引就緒
+      ansible.builtin.raw: "rm -f /var/db/pkg/repo-*.sqlite-journal; TMPDIR=/var/tmp pkg update -q >/dev/null 2>&1 || (rm -f /var/db/pkg/repo-*.sqlite* && TMPDIR=/var/tmp pkg update -f -q) || true"
+      when: ansible_facts['os_family'] == 'BSD'
+      changed_when: false
+      failed_when: false
+
     - name: 確保 Alpine Linux 基礎套件就緒
       community.general.apk:
         name: [python3, git, curl, rsync]

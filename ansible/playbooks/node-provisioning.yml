@@ -173,8 +173,8 @@
         force: yes
       when: ansible_facts.system == 'Linux'
 
-    - name: 更新 BSD pkg 套件索引
-      ansible.builtin.raw: "pkg update -f -q"
+    - name: 更新 BSD pkg 套件索引與套件管理器
+      ansible.builtin.raw: "rm -f /var/db/pkg/repo-*.sqlite-journal; TMPDIR=/var/tmp pkg update -q >/dev/null 2>&1 || (rm -f /var/db/pkg/repo-*.sqlite* && TMPDIR=/var/tmp pkg update -f -q) || true"
       when: os_family == 'BSD'
       changed_when: false
       failed_when: false

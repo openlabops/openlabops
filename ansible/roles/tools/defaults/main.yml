@@ -15,6 +15,7 @@ tools_git_repo: "{{ tools_gitea_url }}/{{ tools_repo_owner }}/{{ tools_repo_name
 
 tools_source_path: ""
 control_tools_candidates:
+  - "{{ playbook_dir }}/../../tools"
   - "/tmp/{{ tools_repo_name }}"
   - "{{ lookup('env', 'HOME') }}/{{ tools_repo_name }}"
 
