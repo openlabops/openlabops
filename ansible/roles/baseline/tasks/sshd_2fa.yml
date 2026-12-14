@@ -5,17 +5,17 @@
 # ==============================================================================
 - name: 防呆 - 禁止對自動化帳號套用密碼認證
   ansible.builtin.assert:
-    that: baseline_2fa_user != (ansible_user | default('lab'))
-    fail_msg: "{{ ansible_user | default('lab') }} 為自動化維運帳號，不可套用密碼雙重認證。"
+    that: baseline_2fa_user != (ansible_user | default('ansible'))
+    fail_msg: "{{ ansible_user | default('ansible') }} 為自動化維運帳號，不可套用密碼雙重認證。"
 
 - name: 讀取密碼雜湊欄位 (Linux)
-  ansible.builtin.shell: "getent shadow {{ baseline_2fa_user }} | cut -d: -f2"
+  ansible.builtin.shell: "getent shadow {{ baseline_2fa_user | quote }} | cut -d: -f2"
   register: pw_hash_linux
   changed_when: false
   when: (ansible_facts.system | default('')) == 'Linux'
 
 - name: 讀取密碼雜湊欄位 (BSD)
-  ansible.builtin.shell: "pw usershow {{ baseline_2fa_user }} | cut -d: -f2"
+  ansible.builtin.shell: "pw usershow {{ baseline_2fa_user | quote }} | cut -d: -f2"
   register: pw_hash_bsd
   changed_when: false
   when: (ansible_facts.system | default('')) == 'BSD'

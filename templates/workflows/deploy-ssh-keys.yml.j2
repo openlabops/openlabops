@@ -43,6 +43,30 @@ jobs:
           fi
           git clone --quiet --depth 1 http://oauth2:${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}@${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}/${{ '{' }}{{ '{' }} vars.ORG_NAME || '{{ git_platform.org }}' {{ '}' }}{{ '}' }}/{{ git_platform.repo_prefix }}-workflows.git .
 
+      - name: 驗證輸入參數安全性
+        env:
+          TARGET_HOSTS: ${{ '{' }}{{ '{' }} inputs.target_hosts {{ '}' }}{{ '}' }}
+          TARGET_USER: ${{ '{' }}{{ '{' }} inputs.target_user {{ '}' }}{{ '}' }}
+          DEPLOY_CLIENT_KEYS: ${{ '{' }}{{ '{' }} inputs.deploy_client_keys {{ '}' }}{{ '}' }}
+          DEPLOY_AUTHORIZED_KEYS: ${{ '{' }}{{ '{' }} inputs.deploy_authorized_keys {{ '}' }}{{ '}' }}
+          DEPLOY_SSH_CONFIG: ${{ '{' }}{{ '{' }} inputs.deploy_ssh_config {{ '}' }}{{ '}' }}
+          SOURCE_SHA: ${{ '{' }}{{ '{' }} inputs.source_commit_sha {{ '}' }}{{ '}' }}
+        run: |
+          if ! echo "$TARGET_HOSTS" | grep -Eq '^[a-zA-Z0-9._,:!*@-]+$'; then
+            echo "Error: Invalid target_hosts '$TARGET_HOSTS'" >&2; exit 1
+          fi
+          if ! echo "$TARGET_USER" | grep -Eq '^[a-zA-Z0-9._-]+$'; then
+            echo "Error: Invalid target_user '$TARGET_USER'" >&2; exit 1
+          fi
+          for bval in "$DEPLOY_CLIENT_KEYS" "$DEPLOY_AUTHORIZED_KEYS" "$DEPLOY_SSH_CONFIG"; do
+            if [ "$bval" != "true" ] && [ "$bval" != "false" ]; then
+              echo "Error: Invalid boolean input '$bval'" >&2; exit 1
+            fi
+          done
+          if ! echo "$SOURCE_SHA" | grep -Eq '^(HEAD|[0-9a-fA-F]{7,40})$'; then
+            echo "Error: Invalid source_commit_sha '$SOURCE_SHA'" >&2; exit 1
+          fi
+
       - name: 執行節點 SSH 金鑰部署劇本
         uses: ./.gitea/actions/execute-federation-playbook
         with:

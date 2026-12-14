@@ -100,9 +100,9 @@ sequenceDiagram
 | `cluster_name` | 集群識別名稱 | `openlab` | `openlab` |
 | `ansible_user` | 自動化運維專用帳號 | `lab` | `ansible` |
 | `admin_user` | 管理者日常操作帳號 | `labadmin` | `admin` |
-| `name_of_ansible_key` | 自動化 SSH 金鑰檔名 | `ansible.key` / `lab.pub` | `ansible.key` / `ansible.pub` |
-| `name_of_admin_key` | 管理者通用 SSH 金鑰檔名 | `id_user.key` / `openlab.pub` | `openlab.key` / `openlab.pub` |
-| `name_of_gitea_key` | 版控部署專用 SSH 金鑰檔名 | `git.key` / `git-openlab.pub` | `git-openlab.key` / `git-openlab.pub` |
+| `name_of_ansible_key` | 自動化 SSH 金鑰檔名 | `ansible.key` / `ansible.pub` | `ansible.key` / `ansible.pub` |
+| `name_of_admin_key` | 管理者通用 SSH 金鑰檔名 | `id_user.key` / `id_user.pub` | `openlab.key` / `openlab.pub` |
+| `name_of_gitea_key` | 版控部署專用 SSH 金鑰檔名 | `git.key` / `git.pub` | `git-openlab.key` / `git-openlab.pub` |
 | `gitea_url` | 內部 Gitea 服務端 URL | `http://gitea.lab` | 使用者自訂 (或提示安裝) |
 | `gitea_user` / `password` | Gitea 一次性管理憑證 | (僅於記憶體中使用，不存盤) | (僅於記憶體中使用，不存盤) |
 | `gitea_ssh_port` | Gitea SSH 端口 | `22` | `22` |

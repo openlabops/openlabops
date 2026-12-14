@@ -45,9 +45,9 @@ NODE_BIN = REPO_ROOT / "bin" / "lab-node"
 if not NODE_BIN.exists() and (REPO_ROOT / "bin" / "lab-node").exists():
     NODE_BIN = REPO_ROOT / "bin" / "lab-node"
 
-STATUS_BIN = REPO_ROOT / "bin" / "lab-status"
-if not STATUS_BIN.exists() and (REPO_ROOT / "bin" / "lab-status").exists():
-    STATUS_BIN = REPO_ROOT / "bin" / "lab-status"
+STATUS_BIN = REPO_ROOT / "tools" / "bin" / "lab-status"
+if not STATUS_BIN.exists() and (REPO_ROOT / "tools" / "bin" / "lab-status").exists():
+    STATUS_BIN = REPO_ROOT / "tools" / "bin" / "lab-status"
 
 IS_OPENLAB = "openlab" in REPO_ROOT.name.lower()
 DEFAULT_ORG = "OpenLabOps" if IS_OPENLAB else "OpenLabOps"
@@ -280,7 +280,7 @@ def verify_post_initialization_invariants(gitea_url: str, org_name: str, repo_pr
         print(f"  [✗] Invariant Failure: Gitea Organization '{org_name}' check failed: {e}")
         all_ok = False
 
-    expected_repos = ["ansible", "configs", "secrets", "tools", "workflows"]
+    expected_repos = ["operations", "workflows", "configs", "secrets"]
     for r in expected_repos:
         r_name = f"{repo_prefix}-{r}"
         try:

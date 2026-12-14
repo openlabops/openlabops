@@ -23,7 +23,8 @@
     "processing": "Processing...",
     "tui_nav_tip": "Use Up/Down arrows to navigate, Space to toggle, Enter to confirm.",
     "skip_all": "Skip All",
-    "back": "Back"
+    "back": "Back",
+    "cli_version": "Show version information"
   },
   "badges": {
     "authorized": "AUTHORIZED",
@@ -200,16 +201,7 @@
     "backup_mode_opt1": "🚀 [One-Click] Sequentially execute gateway backup & config broadcast (Family Deploy)",
     "backup_mode_opt2": "💾 Enter lab-backup Standalone Console (Individual backup & broadcast)",
     "backup_confirm": "Execute gateway backup and shared configuration fleet broadcast?",
-    "lab_status_desc": "Fleetwide Server Status Dashboard & Live Telemetry Inspector",
-    "lab_ssh_desc": "Intelligent Interactive SSH Connection Terminal",
-    "lab_node_desc": "Dynamic Node Onboarding & Machine Sensory Probe",
-    "lab_upgrade_desc": "Multi-Node Concurrent Package Maintenance Suite",
-    "lab_backup_desc": "Declarative Bi-directional Config Archiving & Backup",
-    "lab_config_desc": "Local Declarative Configuration & GitOps Synchronization",
-    "lab_init_desc": "Day-0 Turnkey End-to-End Initialization Commander",
-    "lab_diff_desc": "Real-time State vs. Manifest Drift Comparator",
-    "lab_apply_desc": "Declarative Configuration Convergence & Dispatcher",
-    "lab_test_desc": "Virtual Sandbox Automated Fleet & Test Verification Suite"
+    "exit_msg": "Exited lab-tools console."
   },
   "status": {
     "header_title": "OpenLabOps Cluster Status Dashboard (lab-status)",
@@ -234,6 +226,10 @@
     "audit_rogue": "✖ Found {count} rogue backdoor key(s)",
     "audit_residual": "▲ Found {count} residual key(s)",
     "card_nodes": "🖥️  Nodes & Live Updates",
+    "group_workstation": "Workstations & Consoles",
+    "group_gateway": "Gateways & Network",
+    "group_server": "Servers",
+    "group_appliance": "Storage & Hypervisors",
     "probe_elapsed": "Fleet live probe elapsed: {sec}s",
     "col_node": "Node Host",
     "col_distro": "OS Distro",
@@ -376,7 +372,8 @@
     "cli_rm_no_revoke": "Skip revoking public keys from remote authorized_keys",
     "cli_list": "List managed nodes",
     "cli_sync": "Re-sync and recalculate node snapshots",
-    "prompt_target_ip": "Enter target node IP address: "
+    "prompt_target_ip": "Enter target node IP address: ",
+    "cli_password": "Initial SSH / Sudo password (optional)"
   },
   "boot_sync": {
     "cli_desc": "OpenLabOps Universal Node Boot Public Key Synchronizer & Lockout Guard [INV-01, INV-02]",
@@ -417,5 +414,93 @@
     "exit_label": "Exit",
     "prompt_cat": "Select category (1-3, 0 to exit): ",
     "goodbye": "Goodbye!"
+  },
+  "backup": {
+    "cli_desc": "OpenLabOps Cluster Backup & Shared Config Suite (lab-backup)",
+    "cli_all": "Run gateway backup and broadcast shared local configs",
+    "cli_gateway": "Backup Gateway firewall and DNS configs",
+    "cli_broadcast": "Collect local configs and broadcast shared changes across fleet",
+    "cli_source": "Specify source host for config collection (default: localhost)"
+  },
+  "clean_auth": {
+    "cli_desc": "Audit and clean stale or unauthorized keys from remote authorized_keys",
+    "cli_target": "Target host(s) or Ansible group (default: all)",
+    "cli_apply": "Apply changes and remove stale/unauthorized keys (default: dry-run)",
+    "cli_check": "Audit only without modifying files (default behavior)",
+    "cli_yes": "Skip confirmation prompt when using --apply"
+  },
+  "gen_key": {
+    "cli_desc": "OpenLabOps Endpoint SSH Key Toolchain",
+    "cli_hostname": "Endpoint hostname (e.g. laptop, desktop, workstation)",
+    "cli_passphrase": "Specify private key passphrase (default: interactive prompt)",
+    "cli_force": "Force regenerate SSH keypair",
+    "cli_gitea": "Force dispatch deployment via Gitea CI Runner"
+  },
+  "info": {
+    "cli_desc": "OpenLabOps Node Information & Workspace Sync Suite (lab-info)",
+    "cli_all": "Run remote audit, pull workspace, and render Markdown",
+    "cli_dispatch": "Only dispatch Gitea Actions audit workflow",
+    "cli_pull": "Only pull local openlab-configs workspace",
+    "cli_render": "Only render Markdown manuals from local JSON"
+  },
+  "revoke_key": {
+    "cli_desc": "OpenLabOps Endpoint SSH Key Revocation Tool",
+    "cli_hostname": "Endpoint hostname whose public key should be revoked",
+    "cli_keep": "Keep public key backup in openlab-secrets repo",
+    "cli_local": "Force local Ansible execution (default: Gitea API)",
+    "cli_yes": "Skip confirmation prompt"
+  },
+  "setup": {
+    "cli_desc": "OpenLabOps Server Setup Trigger CLI (lab-setup)",
+    "cli_list": "List all registered Setup Trigger steps",
+    "cli_all": "Execute all enabled Setup Trigger steps sequentially",
+    "cli_provision": "Run baseline provisioning and container setup across server fleet",
+    "cli_step": "Execute a specific Step ID (e.g. system_base_provisioning, pull_docker_compose)",
+    "cli_target": "Target server group (default: servers)",
+    "cli_mode": "Execution mode: gitea (default) or local"
+  },
+  "ssh": {
+    "cli_desc": "OpenLabOps SSH Management & Rotation Suite (lab-ssh)",
+    "cli_rotate_ansible": "Dispatch Ansible automation SSH key rotation",
+    "cli_rotate_storage": "Dispatch Storage & Virtualization SSH key rotation",
+    "cli_rotate_git": "Dispatch Git platform SSH key rotation",
+    "cli_rotate_all": "Rotate all server SSH keys sequentially (Ansible, Storage, Git)",
+    "cli_target": "Target endpoint for post-rotation key deployment (default: control-node)",
+    "cli_gen_key": "Generate local endpoint SSH key and deploy to servers (optional hostname)",
+    "cli_revoke": "Revoke SSH public key for the specified endpoint (e.g. --revoke laptop)",
+    "cli_clean_auth": "Audit and clean stale/unauthorized keys from remote authorized_keys",
+    "cli_apply": "Apply changes for --clean-auth-keys (default: dry-run)",
+    "cli_sync_config": "Sync standard ~/.ssh/config host aliases",
+    "cli_sync_keys": "Sync local managed SSH private and public keys"
+  },
+  "sync_cfg": {
+    "cli_desc": "OpenLabOps Standard SSH Client Config Sync Tool",
+    "cli_target": "Target SSH config path (default: ~/.ssh/config)",
+    "cli_profile": "SSH config profile directory name",
+    "cli_check": "Check for differences without writing changes",
+    "cli_force": "Force overwrite and backup existing file",
+    "cli_deploy": "Dispatch Gitea Runner to deploy latest ssh-config to target nodes",
+    "cli_node": "Target node/group for --deploy (default: all:!appliances)"
+  },
+  "sync_keys": {
+    "cli_desc": "OpenLabOps Managed SSH Key Sync Tool",
+    "cli_node": "Target node/group to deploy keys via Gitea Runner (e.g. control-node, servers)",
+    "cli_user": "Target user on remote node (default: labadmin)",
+    "cli_keys": "List of managed key names to sync",
+    "cli_check": "Check for differences without writing changes",
+    "cli_force": "Force overwrite and fix permissions"
+  },
+  "sync_tools": {
+    "cli_desc": "OpenLabOps Tools Auto-Updater & Version Manager",
+    "cli_check": "Check for new version without writing changes",
+    "cli_force": "Force reinstall even if version matches",
+    "cli_local": "Prefer syncing from local development workspace",
+    "cli_node": "Target node/group to deploy or update via Gitea Runner (e.g. control-node, servers)"
+  },
+  "upgrade": {
+    "cli_desc": "OpenLabOps Cluster Package Upgrade (lab-upgrade)",
+    "cli_hosts": "Target nodes to upgrade (default: auto-select nodes with pending updates)",
+    "cli_serial": "Run serial single-node upgrade with streaming logs (default: parallel dashboard)",
+    "cli_force": "Start upgrade without confirmation"
   }
 }

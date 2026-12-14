@@ -2,6 +2,17 @@
 
 All notable changes to OpenLabOps will be documented in this file.
 
+## [1.0.4] - 2026-11-26
+
+### Fixed
+- **CMDB Node Facts OS & Package Manager Classification (`config.py`, `gitea_api.py`)**: Parse nested `system.os` and `network_interfaces` fields from CMDB audit JSON files instead of falling back to `Linux / apt`; default unknown package managers to `generic`.
+- **IP & Hostname Normalization Deduplication (`config.py`, `gitea_api.py`)**: Deduplicate and merge duplicate node entries sharing the same normalized shortname or resolved IP without losing classification or hardware fields.
+- **Live Telemetry Self-Correction (`live_probe.py`)**: Return live-detected `os` and `package_manager` from both Python and POSIX shell probes so `lab-status` always displays verified Ground Truth.
+- **Key Rotation Persistence & Tool Hardening**: Enforce secrets-push-before-old-key-removal ordering in `rotate-*-keys.yml.j2`, atomic `0o600` writes and path-traversal validation in `sync_ssh_keys.py`, fail-closed `git status` checks in `lab_git_watch.py`, and distillation integrity checks in `engine/compiler.py`.
+
+### Changed
+- Bumped OpenLabOps release version SSOT (`VERSION`, `tools/VERSION`, `FALLBACK_VERSION`) to `1.0.4`.
+
 ## [1.0.0] - 2026-11-17
 
 ### Changed

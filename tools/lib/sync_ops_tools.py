@@ -263,6 +263,188 @@ def install_extracted(src_root: str):
     ui_success(f"✨ 維運工具鏈已成功更新部署至 {INSTALL_DIR} (版本: v{current_v})")
 
 
+def _copy_tree_preserving_runtime(src_dir: Path, dst_dir: Path, exclude_rels: set = None):
+    """將來源目錄遞迴同步至目標目錄，保留目標端執行期編譯/庫存檔與 .git"""
+    exclude_rels = exclude_rels or set()
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for item in src_dir.rglob("*"):
+        rel = item.relative_to(src_dir)
+        rel_str = rel.as_posix()
+        if any(rel_str == ex or rel_str.startswith(ex.rstrip("/") + "/") for ex in exclude_rels):
+            continue
+        target = dst_dir / rel
+        if item.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif item.is_symlink():
+            if target.exists() or target.is_symlink():
+                target.unlink()
+            os.symlink(os.readlink(item), target)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+
+
+def sync_federation_repos(dry_run: bool = False) -> bool:
+    """
+    優先透過 Gitea Actions (sync-federation.yml) 在雲端 Runner 上同步
+    openlab-operations 與 openlab-workflows；若 Runner 尚未具備該工作流或 --dry-run，
+    則改以本地 /tmp 暫存執行差異比對與同步 [INV-11]。
+    """
+    import subprocess
+    from core.config import get_cluster_prefix, get_repo_owner, get_repo_name
+    from core.gitea_api import GITEA_URL, load_gitea_token, gitea_dispatch
+
+    if not dry_run:
+        ui_info("正在向 Gitea Actions 派發聯邦倉庫同步工作流 (sync-federation.yml)...")
+        if gitea_dispatch("sync-federation.yml", {"ref": "main", "inputs": {"source_branch": "master"}}):
+            ui_success("✨ 已透過 Gitea Actions 完成聯邦倉庫同步！")
+            return True
+        ui_warn("Gitea Actions 派發未成功，改採本機 /tmp 暫存安全同步...")
+
+    token = load_gitea_token()
+    if not token:
+        ui_error("找不到 Gitea API Token，無法遠端同步聯邦倉庫。")
+        return False
+
+    prefix = get_cluster_prefix()
+    org_owner = get_repo_owner()
+    ops_repo = get_repo_name("operations") or f"{prefix}-operations"
+    wf_repo = get_repo_name("workflows") or f"{prefix}-workflows"
+    if wf_repo in ("openlabops", "openlabops"):
+        wf_repo = f"{prefix}-workflows"
+    if ops_repo in ("openlabops", "openlabops"):
+        ops_repo = f"{prefix}-operations"
+
+    src_candidates = [
+        (org_owner, f"{prefix}-ops"),
+        ("labadmin", f"{prefix}-ops"),
+        (org_owner, "openlabops"),
+    ]
+
+    ui_header("OpenLabOps 遠端聯邦倉庫自動同步 (Source -> Operations / Workflows)")
+    with tempfile.TemporaryDirectory(prefix="lab-fed-sync-") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        tar_path = tmp_path / "source.tar.gz"
+        downloaded_src = ""
+
+        for s_owner, s_repo in src_candidates:
+            for branch in ("master", "main"):
+                url = f"{GITEA_URL}/api/v1/repos/{s_owner}/{s_repo}/archive/{branch}.tar.gz"
+                req = urllib.request.Request(url, headers={"Authorization": f"token {token}"})
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        if resp.status == 200:
+                            tar_path.write_bytes(resp.read())
+                            downloaded_src = f"{s_owner}/{s_repo}@{branch}"
+                            break
+                except Exception:
+                    continue
+            if downloaded_src:
+                break
+
+        if not downloaded_src:
+            ui_error("無法自 Gitea 下載母體倉庫 (openlabops) 原始碼封存。")
+            return False
+
+        ui_info(f"已取得母體來源: {downloaded_src}")
+        src_extract = tmp_path / "src_extract"
+        src_extract.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(tar_path, "r:gz") as tar:
+            try:
+                tar.extractall(path=src_extract, filter="data")
+            except TypeError:
+                tar.extractall(path=src_extract)
+
+        sub_dirs = [d for d in src_extract.iterdir() if d.is_dir()]
+        src_root = sub_dirs[0] if sub_dirs else src_extract
+        src_ver = (src_root / "VERSION").read_text(encoding="utf-8").strip() if (src_root / "VERSION").exists() else "unknown"
+        ui_kv("母體版本", f"v{src_ver}")
+
+        auth_base = GITEA_URL.replace("http://", f"http://oauth2:{token}@").replace("https://", f"https://oauth2:{token}@")
+        ssh_host = GITEA_URL.replace("http://", "").replace("https://", "").split("/")[0].split(":")[0]
+
+        sync_targets = [
+            (
+                ops_repo,
+                [
+                    ("ansible", "ansible", {"inventory/hosts.yml", "group_vars/all.yml", "host_vars"}),
+                    ("tools", "tools", {"conf/current.json", "conf/tools.config.json"}),
+                    ("bin", "bin", set()),
+                ],
+            ),
+            (
+                wf_repo,
+                [
+                    ("workflows/.gitea/workflows", ".gitea/workflows", set()),
+                    ("workflows/.gitea/actions", ".gitea/actions", set()),
+                ],
+            ),
+        ]
+
+        all_ok = True
+        for repo_name, mappings in sync_targets:
+            repo_dir = tmp_path / repo_name
+            clone_urls = [
+                f"git@{ssh_host}:{org_owner}/{repo_name}.git",
+                f"{auth_base}/{org_owner}/{repo_name}.git",
+            ]
+            cl = None
+            for cu in clone_urls:
+                if repo_dir.exists():
+                    shutil.rmtree(repo_dir, ignore_errors=True)
+                cl = subprocess.run(
+                    ["git", "clone", "--quiet", "--depth", "1", cu, str(repo_dir)],
+                    capture_output=True, text=True,
+                )
+                if cl.returncode == 0:
+                    break
+            if cl is None or cl.returncode != 0:
+                ui_warn(f"略過 {org_owner}/{repo_name}（無法 clone：{cl.stderr.strip() if cl else ''}）")
+                all_ok = False
+                continue
+
+            dst_ver = (repo_dir / "VERSION").read_text(encoding="utf-8").strip() if (repo_dir / "VERSION").exists() else "未標記"
+            for src_rel, dst_rel, excludes in mappings:
+                s_p = src_root / src_rel
+                d_p = repo_dir / dst_rel
+                if s_p.exists():
+                    _copy_tree_preserving_runtime(s_p, d_p, excludes)
+            if (src_root / "VERSION").exists():
+                shutil.copy2(src_root / "VERSION", repo_dir / "VERSION")
+
+            st = subprocess.run(["git", "-C", str(repo_dir), "status", "--short"], capture_output=True, text=True)
+            changed_lines = [l for l in st.stdout.splitlines() if l.strip()]
+            if not changed_lines:
+                ui_success(f"[{org_owner}/{repo_name}] 已與母體一致 (v{src_ver})，無需更新。")
+                continue
+
+            ui_info(f"[{org_owner}/{repo_name}] 版本 {dst_ver} -> v{src_ver}（共 {len(changed_lines)} 個檔案異動）：")
+            for line in changed_lines[:15]:
+                print(f"    {line}")
+            if len(changed_lines) > 15:
+                print(f"    ... 其餘 {len(changed_lines) - 15} 項")
+
+            if dry_run:
+                ui_warn(f"[{org_owner}/{repo_name}] Dry-run 模式，未執行推送。")
+                continue
+
+            subprocess.run(["git", "-C", str(repo_dir), "config", "user.name", "lab-tools"], check=False)
+            subprocess.run(["git", "-C", str(repo_dir), "config", "user.email", "ops@lab"], check=False)
+            subprocess.run(["git", "-C", str(repo_dir), "add", "-A"], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo_dir), "commit", "-m", f"chore(sync): sync from {prefix}-ops v{src_ver}"],
+                capture_output=True, text=True, check=True,
+            )
+            ps = subprocess.run(["git", "-C", str(repo_dir), "push"], capture_output=True, text=True)
+            if ps.returncode == 0:
+                ui_success(f"[{org_owner}/{repo_name}] ✨ 已成功同步並推送至遠端 (v{src_ver})！")
+            else:
+                ui_error(f"[{org_owner}/{repo_name}] 推送失敗：{ps.stderr.strip()}")
+                all_ok = False
+
+        return all_ok
+
+
 def main():
     from core.i18n import t
     parser = argparse.ArgumentParser(prog="sync-ops-tools", description=t("sync_tools.cli_desc", "OpenLabOps Tools Auto-Updater & Version Manager"))

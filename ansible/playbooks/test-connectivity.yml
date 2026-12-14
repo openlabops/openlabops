@@ -1,0 +1,26 @@
+---
+# 全網節點與服務連通性矩陣測試劇本 (Test Connectivity Matrix)
+# 由 workflows/.gitea/workflows/test-connectivity.yml 派發執行
+
+- name: Test Network & SSH Connectivity Matrix
+  hosts: "{{ target_hosts | default('all') }}"
+  gather_facts: false
+  ignore_unreachable: true
+
+  tasks:
+    - name: 測試標準主機 SSH 與 Python 連通性
+      ansible.builtin.ping:
+      when:
+        - ansible_connection | default('ssh') != 'local'
+        - (appliance_type | default('none')) not in ['kvm', 'storage']
+
+    - name: 測試專用設備 (Virtualization / Storage) SSH Raw 連通性
+      ansible.builtin.raw: uname -a
+      register: appliance_probe
+      changed_when: false
+      when:
+        - (appliance_type | default('none')) in ['kvm', 'storage']
+
+    - name: 測試本機連線節點
+      ansible.builtin.ping:
+      when: ansible_connection | default('ssh') == 'local'

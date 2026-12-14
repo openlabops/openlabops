@@ -51,4 +51,4 @@
 在 [`playbooks/update-node-docs.yml`](../../../../ansible/playbooks/update-node-docs.yml) 中：
 1. **清理歷史殘留**：透過 `ansible.builtin.file` 清理 `/tmp/node_{{ inventory_hostname }}.json` 與 `/tmp/audit-node.py`。
 3. **執行採集**：執行 `python3 /tmp/audit-node.py "/tmp/node_{{ inventory_hostname }}.json"`。
-4. **回傳與渲染**：抓取遠端 JSON 至本地 `openlab-configs/node-information/`，並調用 `render_node_doc.py` 產出人類可讀的 Markdown 手冊至 Private-Vault。
+4. **回傳與渲染**：抓取遠端 JSON 至本地 `openlab-configs/node-information/`，並調用 `render_node_doc.py` 產出人類可讀的 Markdown 手冊至 Knowledge-Base。

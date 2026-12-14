@@ -23,7 +23,8 @@
     "processing": "処理中...",
     "tui_nav_tip": "上下矢印キーで移動、スペースで選択、Enterで確定します。",
     "skip_all": "すべてスキップ",
-    "back": "戻る"
+    "back": "戻る",
+    "cli_version": "バージョン情報を表示"
   },
   "badges": {
     "authorized": "認証済み",
@@ -200,16 +201,7 @@
     "backup_mode_opt1": "🚀 [ワンクリック] ゲートウェイバックアップとローカル構成全体配信 (Family Deploy)",
     "backup_mode_opt2": "💾 lab-backup 独立コンソールへ入る (個別バックアップ、個別構成配信)",
     "backup_confirm": "ゲートウェイバックアップと共有構成の全体配信を実行しますか？",
-    "lab_status_desc": "全サーバー稼働状態ダッシュボードと即時健全性監査",
-    "lab_ssh_desc": "スマート対話型 SSH 接続ターミナル",
-    "lab_node_desc": "ノード動的オンボーディングおよびマシン事実プローブ",
-    "lab_upgrade_desc": "マルチノード並行パッケージ一括更新ツール",
-    "lab_backup_desc": "宣言型双方向設定バックアップ・復元ツール",
-    "lab_config_desc": "ローカル宣言設定管理および GitOps 双方向同期",
-    "lab_init_desc": "Day-0 ターンキー初期化コマンダー",
-    "lab_diff_desc": "リアルタイム状態と宣言マニフェストの差分検出",
-    "lab_apply_desc": "宣言型設定の収束およびターゲットへの配布",
-    "lab_test_desc": "仮想サンドボックス自動構築・テスト検証スイート"
+    "exit_msg": "lab-tools コンソールを終了しました。"
   },
   "status": {
     "header_title": "クラスタリアルタイム状態ダッシュボード (lab-status)",
@@ -234,6 +226,10 @@
     "audit_rogue": "✖ {count} 個の不正バックドア鍵を検出",
     "audit_residual": "▲ {count} 個の旧バージョン残存鍵を検出",
     "card_nodes": "🖥️  全ノードパッケージ・システム更新現況 (Nodes & Live Updates)",
+    "group_workstation": "ワークステーション・管理端末 (Workstations)",
+    "group_gateway": "ゲートウェイ・ネットワーク (Gateways & Network)",
+    "group_server": "サーバーノード (Servers)",
+    "group_appliance": "ストレージ・仮想化基盤 (Storage & Hypervisors)",
     "probe_elapsed": "全体プローブ所要時間: {sec}s",
     "col_node": "ノード名",
     "col_distro": "OS ディストロ",
@@ -376,7 +372,8 @@
     "cli_rm_no_revoke": "リモートの authorized_keys からの公開鍵削除をスキップ",
     "cli_list": "管理対象ノード一覧を表示",
     "cli_sync": "ノードスナップショットを再同期・再計算",
-    "prompt_target_ip": "対象ノードの IP アドレスを入力してください: "
+    "prompt_target_ip": "対象ノードの IP アドレスを入力してください: ",
+    "cli_password": "初期 SSH / Sudo パスワード (任意)"
   },
   "boot_sync": {
     "cli_desc": "OpenLabOps 汎用ノード起動時公開鍵同期・ロックアウト防止ガード [INV-01, INV-02]",
@@ -417,5 +414,93 @@
     "exit_label": "終了 (Exit)",
     "prompt_cat": "カテゴリを選択 (1-3, 0 で終了): ",
     "goodbye": "さようなら！"
+  },
+  "backup": {
+    "cli_desc": "OpenLabOps クラスタバックアップ・共有設定スイート (lab-backup)",
+    "cli_all": "ゲートウェイバックアップとローカル共有設定の一斉配信を実行",
+    "cli_gateway": "BSD ゲートウェイのファイアウォール・DNS設定をバックアップ",
+    "cli_broadcast": "ローカル設定を収集し、変更をフリート全体へ配信",
+    "cli_source": "設定収集元のホスト名を指定 (デフォルト: localhost)"
+  },
+  "clean_auth": {
+    "cli_desc": "リモートの authorized_keys から古い鍵や未承認鍵を監査・整理",
+    "cli_target": "対象ホストまたは Ansible グループ (デフォルト: all)",
+    "cli_apply": "変更を適用して古い/未承認鍵を削除 (デフォルトはドライラン)",
+    "cli_check": "ファイルを変更せず監査のみ実行 (デフォルト動作)",
+    "cli_yes": "--apply 実行時の確認プロンプトをスキップ"
+  },
+  "gen_key": {
+    "cli_desc": "OpenLabOps エンドポイント SSH 鍵生成・配信ツール",
+    "cli_hostname": "エンドポイントのホスト名 (例: laptop, desktop, workstation)",
+    "cli_passphrase": "秘密鍵のパスフレーズを指定 (デフォルトは対話入力)",
+    "cli_force": "SSH 鍵ペアを強制再生成",
+    "cli_gitea": "Gitea CI Runner 経由での配信を強制"
+  },
+  "info": {
+    "cli_desc": "OpenLabOps ノード情報監査・ワークスペース同期スイート (lab-info)",
+    "cli_all": "リモート監査、ワークスペース pull、Markdown レンダリングを実行",
+    "cli_dispatch": "Gitea Actions 監査ワークフローのみトリガー",
+    "cli_pull": "ローカル openlab-configs ワークスペースの pull のみ実行",
+    "cli_render": "ローカル JSON から Markdown マニュアルのみ生成"
+  },
+  "revoke_key": {
+    "cli_desc": "OpenLabOps エンドポイント SSH 公開鍵失効ツール",
+    "cli_hostname": "公開鍵を失効させるエンドポイントのホスト名",
+    "cli_keep": "openlab-secrets リポジトリに公開鍵バックアップを保持",
+    "cli_local": "ローカル Ansible 実行を強制 (デフォルト: Gitea API)",
+    "cli_yes": "確認プロンプトをスキップ"
+  },
+  "setup": {
+    "cli_desc": "OpenLabOps サーバーセットアップ CLI (lab-setup)",
+    "cli_list": "登録済みの全 Setup トリガーステップを一覧表示",
+    "cli_all": "有効な全 Setup ステップを順次実行",
+    "cli_provision": "サーバー群にベースライン構築とコンテナ設定を実行",
+    "cli_step": "指定した Step ID を実行 (例: system_base_provisioning, pull_docker_compose)",
+    "cli_target": "対象サーバーグループ (デフォルト: servers)",
+    "cli_mode": "実行モード: gitea (デフォルト) または local"
+  },
+  "ssh": {
+    "cli_desc": "OpenLabOps SSH 管理・鍵ローテーションスイート (lab-ssh)",
+    "cli_rotate_ansible": "Ansible 自動化 SSH 鍵ローテーションをトリガー",
+    "cli_rotate_storage": "ストレージ・Virtualization SSH 鍵ローテーションをトリガー",
+    "cli_rotate_git": "Git プラットフォーム SSH 鍵ローテーションをトリガー",
+    "cli_rotate_all": "全サーバー SSH 鍵を順次ローテーション (Ansible, Storage, Git)",
+    "cli_target": "ローテーション後の配信対象エンドポイント (デフォルト: control-node)",
+    "cli_gen_key": "ローカルエンドポイント SSH 鍵を生成してサーバーへ配信",
+    "cli_revoke": "指定エンドポイントの SSH 公開鍵を失効 (例: --revoke laptop)",
+    "cli_clean_auth": "リモートの authorized_keys から古い/未承認鍵を監査・整理",
+    "cli_apply": "--clean-auth-keys の変更を実際に適用 (デフォルトはドライラン)",
+    "cli_sync_config": "標準 ~/.ssh/config ホストエイリアスを同期",
+    "cli_sync_keys": "ローカル管理対象 SSH 秘密鍵・公開鍵を同期"
+  },
+  "sync_cfg": {
+    "cli_desc": "OpenLabOps 標準 SSH クライアント設定同期ツール",
+    "cli_target": "出力先 SSH 設定パス (デフォルト: ~/.ssh/config)",
+    "cli_profile": "SSH 設定プロファイルディレクトリ名",
+    "cli_check": "ファイルを書き換えずに差分のみ確認",
+    "cli_force": "既存ファイルをバックアップして強制上書き",
+    "cli_deploy": "Gitea Runner 経由で最新の ssh-config を対象ノードへ配信",
+    "cli_node": "--deploy 対象ノード/グループ (デフォルト: all:!appliances)"
+  },
+  "sync_keys": {
+    "cli_desc": "OpenLabOps 管理対象 SSH 鍵同期ツール",
+    "cli_node": "Gitea Runner で鍵を配信する対象ノード/グループ (例: control-node, servers)",
+    "cli_user": "リモートノード上の対象ユーザー (デフォルト: labadmin)",
+    "cli_keys": "同期する管理対象鍵名のリスト",
+    "cli_check": "ファイルを書き換えずに差分のみ確認",
+    "cli_force": "強制上書きおよびパーミッション修正"
+  },
+  "sync_tools": {
+    "cli_desc": "OpenLabOps ツール群自動アップデーター",
+    "cli_check": "変更を加えずに新バージョンを確認",
+    "cli_force": "バージョンが一致しても強制再インストール",
+    "cli_local": "ローカル開発ワークスペースからの同期を優先",
+    "cli_node": "Gitea Runner で配信・更新する対象ノード/グループ (例: control-node, servers)"
+  },
+  "upgrade": {
+    "cli_desc": "OpenLabOps クラスタパッケージアップグレード (lab-upgrade)",
+    "cli_hosts": "アップグレード対象ノード (デフォルト: 更新保留ノードを自動選択)",
+    "cli_serial": "ストリーミングログ付き順次単一ノードモードで実行 (デフォルト: 並列ダッシュボード)",
+    "cli_force": "確認なしでアップグレードを開始"
   }
 }

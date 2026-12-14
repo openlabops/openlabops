@@ -6,7 +6,7 @@ on:
       target_hosts:
         description: 'Target Host(s) or Group (e.g., dev, servers, all)'
         required: true
-        default: 'dev'
+        default: 'dev,servers'
 
 jobs:
   deploy-ops-tools:
@@ -28,6 +28,7 @@ jobs:
         with:
           playbook: 'playbooks/deploy-ops-tools.yml'
           target_hosts: ${{ inputs.target_hosts }}
+          extra_vars: "ops_gitea_token=${{ secrets.BOT_TOKEN }}"
           need_tools: 'true'
           key_name: 'ansible.key'
           gitea_host: ${{ vars.GIT_HOST || 'gitea.lab' }}

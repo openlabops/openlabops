@@ -42,7 +42,20 @@ runs:
           echo "📝 [Action: git-sync-commit] Changes detected in ${TARGET_DIR}, committing..."
           git add -A
           git commit -m "${MSG} [skip ci]"
-          git push origin "$BRANCH"
+          PUSH_OK=0
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase --autostash origin "$BRANCH" >/dev/null 2>&1 || true
+            if git push origin "$BRANCH"; then
+              PUSH_OK=1
+              break
+            fi
+            echo "⏳ [Action: git-sync-commit] Push conflict (attempt ${attempt}/5), retrying..."
+            sleep 2
+          done
+          if [ "$PUSH_OK" -ne 1 ]; then
+            echo "❌ [Action: git-sync-commit] Failed to push to ${BRANCH} after 5 attempts." >&2
+            exit 1
+          fi
           echo "✅ [Action: git-sync-commit] Changes committed and pushed to ${BRANCH} successfully."
         else
           echo "ℹ️ [Action: git-sync-commit] No changes detected in ${TARGET_DIR}; skipping commit."

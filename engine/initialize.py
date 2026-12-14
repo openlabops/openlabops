@@ -885,12 +885,22 @@ def push_fresh_configs_and_secrets_to_gitea(cluster_config, org_name, repo_prefi
                     encoding="utf-8"
                 )
 
-                # 2. 收集受控金鑰對 (*.key 私鑰與 *.pub 公鑰) 供 Ansible 與節點自動化使用
+                # 2. 收集受控管理角色金鑰對 (*.pub 公鑰與受控角色私鑰；個人端點私鑰嚴禁入庫)
                 ssh_key_dir = tmp_path / "ssh-key"
                 ssh_key_dir.mkdir(parents=True, exist_ok=True)
                 ssh_dir = Path.home() / ".ssh"
+                allowed_priv_keys = {
+                    f"{cluster_config.get('ansible_user', 'ansible')}.key",
+                    cluster_config.get("keys", {}).get("ansible", ""),
+                    cluster_config.get("keys", {}).get("user", ""),
+                    cluster_config.get("keys", {}).get("git", ""),
+                    "ansible.key", "id_user.key", "git.key", "ansible.key",
+                    "ansible.key", "id_user.key", "git.key",
+                }
                 if ssh_dir.exists():
                     for kf in sorted(list(ssh_dir.glob("*.key")) + list(ssh_dir.glob("*.pub"))):
+                        if kf.suffix == ".key" and kf.name not in allowed_priv_keys:
+                            continue
                         shutil.copy2(kf, ssh_key_dir / kf.name)
 
                 # 3. 收集端點與集群 SSH 連線設定 (ssh-config/config)
@@ -1360,13 +1370,6 @@ def setup_base_parameters(manifest_meta=None, non_interactive=False, cli_lang=No
                 "label": t("init.service_runner_label", "Gitea Act Runner - CI/CD 自動化工作流執行容器"),
                 "desc": t("init.service_runner_desc", "由精靈自動在 Docker 宿主機拉起 Gitea Actions 輕量 Runner"),
                 "checked": defaults.get("with_gitea_runner", False)
-            },
-            {
-                "id": "with_agy_remote",
-                "name": "AGY-Remote",
-                "label": t("init.service_agy_label", "AGY-Remote - AI SRE 運維助理容器"),
-                "desc": t("init.service_agy_desc", "由精靈自動建立 AGY-Remote AI 運維輔助容器"),
-                "checked": defaults.get("with_agy_remote", False)
             }
         ]
         selected_cs, btn_cs = dialog.checklist(
@@ -1641,10 +1644,10 @@ def export_site_manifest(cluster_config, output_path=None):
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_text("\n".join(yaml_lines) + "\n", encoding="utf-8")
         print(f"  {C_GREEN}[✓] Site Manifest exported to: {out_file} (Archinstall-Style Persistent Declaration){C_RESET}")
-        return True
+        return out_file
     except Exception as e:
         print(f"  {C_YELLOW}[!] Could not export site manifest: {e}{C_RESET}")
-        return False
+        return None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -2055,8 +2058,10 @@ printf '%s\\n' {q_new_entry} >> "$AUTH_FILE"
 
 # Stage 2: Remove old ephemeral bootstrap key
 grep -vF -- {q_eph_pub} "$AUTH_FILE" > "$AUTH_FILE.tmp" || true
-if [ -s "$AUTH_FILE.tmp" ] || [ -f "$AUTH_FILE.tmp" ]; then
+if [ -s "$AUTH_FILE.tmp" ]; then
     mv -f "$AUTH_FILE.tmp" "$AUTH_FILE"
+else
+    rm -f "$AUTH_FILE.tmp"
 fi
 chmod 0600 "$AUTH_FILE"
 [ -f /cf/conf/authorized_keys ] && cp -f /cf/conf/authorized_keys /root/.ssh/authorized_keys 2>/dev/null || true
@@ -2305,7 +2310,6 @@ def main():
     parser.add_argument("--legacy-key", help="Legacy SSH private key path for mixed-scenario targets")
     parser.add_argument("--non-interactive", action="store_true", help="Run without human interactive prompts")
     parser.add_argument("--with-gitea-runner", action="store_true", help="Optionally configure and build Gitea Act Runner container")
-    parser.add_argument("--with-remote-dev", dest="with_agy_remote", action="store_true", help="Optionally build and provision AGY-Remote container")
     parser.add_argument("--skip-nodes", help="Comma-separated list of host names to skip (e.g. gateway,node2)")
     parser.add_argument("--include-appliances", action="store_true", help="Include appliances (Storage/Virtualization) in Day-0 server onboarding")
     parser.add_argument("--include-endpoints", action="store_true", help="Include endpoints (workstations) in Day-0 server onboarding")
@@ -2634,7 +2638,7 @@ def main():
         print(f"    {C_YELLOW}[!] Note: Console tools deployment: {tools_out_local.strip() if tools_out_local else ''}{C_RESET}")
 
     if targets:
-        ok_fleet, tools_out_fleet = deploy_ops_tools_and_configs(cluster_config, repo_prefix=cluster_config["repo_prefix"], target_hosts="servers")
+        ok_fleet, tools_out_fleet = deploy_ops_tools_and_configs(cluster_config, repo_prefix=cluster_config["repo_prefix"], target_hosts="dev,servers")
         if ok_fleet:
             print(f"    {C_GREEN}[✓] Operations Tools successfully deployed to Fleet Servers (/usr/local/bin/{cluster_config['repo_prefix']}){C_RESET}")
         else:

@@ -9,6 +9,8 @@ __pycache__/
 *.kate-swp
 .*.kate-swp
 inventory/
+ansible/inventory/hosts.yml
+ansible/host_vars/
 conf/nodes/archive/
 .agents/WHITEBOARD.md
 tools/conf/*.local.json

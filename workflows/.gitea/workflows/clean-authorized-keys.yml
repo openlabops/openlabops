@@ -27,6 +27,18 @@ jobs:
           fi
           git clone --quiet --depth 1 http://oauth2:${{ secrets.MASTER_TOKEN || secrets.BOT_TOKEN }}@${{ vars.GIT_HOST || 'gitea.lab' }}/${{ vars.ORG_NAME || 'OpenLabOps' }}/openlab-workflows.git .
 
+      - name: 驗證輸入參數安全性
+        env:
+          TARGET_HOSTS: ${{ inputs.target_hosts || 'all' }}
+          DRY_RUN: ${{ inputs.dry_run || 'true' }}
+        run: |
+          if ! echo "$TARGET_HOSTS" | grep -Eq '^[a-zA-Z0-9._,:!*@-]+$'; then
+            echo "Error: Invalid target_hosts '$TARGET_HOSTS'" >&2; exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ "$DRY_RUN" != "false" ]; then
+            echo "Error: Invalid dry_run '$DRY_RUN'" >&2; exit 1
+          fi
+
       - name: 執行 authorized_keys 稽核與清理劇本
         uses: ./.gitea/actions/execute-federation-playbook
         with:

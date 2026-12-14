@@ -1,12 +1,12 @@
 #!/bin/sh
 # ==============================================================================
 # OpenLabOps - Node Bootstrap & Sensory Probe Script
-# Pure POSIX Shell - Compatible with Linux (Photon, Arch, Debian, RHEL, Alpine) & Linux
+# Pure POSIX Shell - Compatible with Linux (Photon, Arch, Debian, RHEL, Alpine)
 #
 # Usage:
 #   BOOTSTRAP_USER=lab \
 #   BOOTSTRAP_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5..." \
-#   BOOTSTRAP_KEY_OPTIONS='from="192.168.1.0/24"' \
+#   BOOTSTRAP_KEY_OPTIONS='from="192.168.1.0/24,10.150.0.0/24"' \
 #   sh bootstrap_probe.sh
 # ==============================================================================
 set -eu
@@ -40,14 +40,14 @@ elif [ -f /etc/pfSense-ddb ] || [ -f /etc/inc/pfsense-utils.inc ]; then
     IS_IMMUTABLE="true"
     APPLIANCE_TYPE="pfsense"
     KEY_PROFILE="standard"
-    OS_FAMILY="Linux"
+    OS_FAMILY="BSD"
     DISTRO_NAME="pfSense"
 elif [ -d /usr/local/opnsense ]; then
     NODE_CATEGORY="appliance"
     IS_IMMUTABLE="true"
     APPLIANCE_TYPE="opnsense"
     KEY_PROFILE="standard"
-    OS_FAMILY="Linux"
+    OS_FAMILY="BSD"
     DISTRO_NAME="OPNsense"
 elif [ -f /etc/truenas-build-version ] || ( [ -f /etc/version ] && grep -iq "truenas" /etc/version 2>/dev/null ) || command -v midclt >/dev/null 2>&1; then
     NODE_CATEGORY="appliance"
@@ -129,9 +129,7 @@ if [ "$SKIP_DOOR" != "true" ] && [ -n "$BOOTSTRAP_PUBKEY" ]; then
 
         # 1.1 建立使用者
         if ! id "$BOOTSTRAP_USER" >/dev/null 2>&1; then
-            if [ "$SYSTEM_UNAME" = "Linux" ]; then
-                pw useradd "$BOOTSTRAP_USER" -m -s /bin/sh -G wheel
-            elif command -v useradd >/dev/null 2>&1; then
+            if command -v useradd >/dev/null 2>&1; then
                 useradd -m -s /bin/bash "$BOOTSTRAP_USER" 2>/dev/null || useradd -m -s /bin/sh "$BOOTSTRAP_USER"
             elif command -v adduser >/dev/null 2>&1; then
                 adduser -D -s /bin/sh "$BOOTSTRAP_USER" 2>/dev/null || adduser --disabled-password --gecos "" "$BOOTSTRAP_USER"
@@ -158,19 +156,14 @@ if [ "$SKIP_DOOR" != "true" ] && [ -n "$BOOTSTRAP_PUBKEY" ]; then
         fi
 
         # 1.3 配置群組與免密 Sudoers
-        if [ "$SYSTEM_UNAME" = "Linux" ]; then
-            pw groupmod wheel -m "$BOOTSTRAP_USER" >/dev/null 2>&1 || true
-            SUDO_DIR="/usr/local/etc/sudoers.d"
-        else
-            if command -v usermod >/dev/null 2>&1; then
-                if grep -q "^sudo:" /etc/group 2>/dev/null; then
-                    usermod -aG sudo "$BOOTSTRAP_USER" >/dev/null 2>&1 || true
-                elif grep -q "^wheel:" /etc/group 2>/dev/null; then
-                    usermod -aG wheel "$BOOTSTRAP_USER" >/dev/null 2>&1 || true
-                fi
+        if command -v usermod >/dev/null 2>&1; then
+            if grep -q "^sudo:" /etc/group 2>/dev/null; then
+                usermod -aG sudo "$BOOTSTRAP_USER" >/dev/null 2>&1 || true
+            elif grep -q "^wheel:" /etc/group 2>/dev/null; then
+                usermod -aG wheel "$BOOTSTRAP_USER" >/dev/null 2>&1 || true
             fi
-            SUDO_DIR="/etc/sudoers.d"
         fi
+        SUDO_DIR="/etc/sudoers.d"
 
         if [ -d "$SUDO_DIR" ] || mkdir -p "$SUDO_DIR" 2>/dev/null; then
             SUDO_FILE="$SUDO_DIR/zz-$BOOTSTRAP_USER"
@@ -202,11 +195,7 @@ if [ "$SKIP_DOOR" != "true" ] && [ -n "$BOOTSTRAP_PUBKEY" ]; then
         fi
 
         chmod 0600 "$AUTH_FILE"
-        if [ "$SYSTEM_UNAME" = "Linux" ]; then
-            chown -R "$BOOTSTRAP_USER:wheel" "$SSH_DIR" 2>/dev/null || chown -R "$BOOTSTRAP_USER" "$SSH_DIR"
-        else
-            chown -R "$BOOTSTRAP_USER:$BOOTSTRAP_USER" "$SSH_DIR" 2>/dev/null || chown -R "$BOOTSTRAP_USER" "$SSH_DIR"
-        fi
+        chown -R "$BOOTSTRAP_USER:$BOOTSTRAP_USER" "$SSH_DIR" 2>/dev/null || chown -R "$BOOTSTRAP_USER" "$SSH_DIR"
         if command -v restorecon >/dev/null 2>&1; then
             restorecon -RF "$SSH_DIR" >/dev/null 2>&1 || true
         fi
@@ -215,9 +204,6 @@ if [ "$SKIP_DOOR" != "true" ] && [ -n "$BOOTSTRAP_PUBKEY" ]; then
         if command -v systemctl >/dev/null 2>&1; then
             systemctl enable sshd >/dev/null 2>&1 || systemctl enable ssh >/dev/null 2>&1 || true
             systemctl start sshd >/dev/null 2>&1 || systemctl start ssh >/dev/null 2>&1 || true
-        elif [ "$SYSTEM_UNAME" = "Linux" ]; then
-            sysrc sshd_enable="YES" >/dev/null 2>&1 || true
-            service sshd start >/dev/null 2>&1 || true
         elif command -v rc-service >/dev/null 2>&1; then
             rc-service sshd start >/dev/null 2>&1 || true
         elif command -v service >/dev/null 2>&1; then
@@ -242,11 +228,7 @@ if [ "$APPLIANCE_TYPE" = "none" ]; then
     OS_FAMILY="Unknown"
     DISTRO_NAME="Unknown"
     DISTRO_VERSION="Unknown"
-    if [ "$SYSTEM_UNAME" = "Linux" ]; then
-        OS_FAMILY="Linux"
-        DISTRO_NAME="Linux"
-        DISTRO_VERSION=$(linux-version 2>/dev/null || uname -r)
-    elif [ -f /etc/os-release ]; then
+    if [ -f /etc/os-release ]; then
         . /etc/os-release
         DISTRO_NAME="${NAME:-Linux}"
         DISTRO_VERSION="${VERSION_ID:-unknown}"
@@ -262,9 +244,6 @@ if [ "$APPLIANCE_TYPE" = "none" ]; then
                 ;;
             arch|endeavouros|manjaro|[aA][rR][cC][hH]*)
                 OS_FAMILY="ArchLinux"
-                ;;
-            linux|[fF][rR][eE][eE][bB][sS][dD])
-                OS_FAMILY="Linux"
                 ;;
             ol|oracle|rhel|centos|rocky|almalinux|fedora|[oO][lL]|[rR][hH][eE][lL]*)
                 OS_FAMILY="OracleLinux"
@@ -348,8 +327,8 @@ if command -v ip >/dev/null 2>&1; then
             MAC_ADDR="$2"
         fi
     fi
-elif [ "$SYSTEM_UNAME" = "Linux" ] || command -v netstat >/dev/null 2>&1; then
-    # Linux netstat / route
+elif [ "$SYSTEM_UNAME" = "BSD" ] || command -v netstat >/dev/null 2>&1; then
+    # BSD netstat / route
     DEFAULT_LINE=$(netstat -rn 2>/dev/null | grep -E '^default' | head -n 1 || true)
     if [ -n "$DEFAULT_LINE" ]; then
         set -- $DEFAULT_LINE
@@ -431,7 +410,7 @@ fi
 CPU_CORES=1
 if command -v nproc >/dev/null 2>&1; then
     CPU_CORES=$(nproc 2>/dev/null || echo 1)
-elif [ "$SYSTEM_UNAME" = "Linux" ]; then
+elif [ "$SYSTEM_UNAME" = "BSD" ]; then
     CPU_CORES=$(sysctl -n hw.ncpu 2>/dev/null || echo 1)
 elif [ -f /proc/cpuinfo ]; then
     CPU_CORES=$(grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 1)
@@ -449,7 +428,7 @@ if [ -f /proc/meminfo ]; then
                 ;;
         esac
     done < /proc/meminfo
-elif [ "$SYSTEM_UNAME" = "Linux" ]; then
+elif [ "$SYSTEM_UNAME" = "BSD" ]; then
     MEM_BYTES=$(sysctl -n hw.physmem 2>/dev/null || echo 1073741824)
     MEMORY_MB=$((MEM_BYTES / 1024 / 1024))
 fi

@@ -22,11 +22,11 @@
     - bootstrap
 
   vars:
-    automation_user: "{{ ansible_user | default('lab') }}"
+    automation_user: "{{ ansible_user | default('ansible') }}"
     admin_account: "{{ admin_user | default('labadmin') }}"
-    automation_pub_name: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'lab.pub' }}"
-    admin_pub_name: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'openlab.pub' }}"
-    automation_key_opts: "{{ ansible_key_options | default('from=\"192.168.1.0/24\"') }}"
+    automation_pub_name: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'ansible.pub' }}"
+    admin_pub_name: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'id_user.pub' }}"
+    automation_key_opts: "{{ ansible_key_options | default(ansible_key_options | default('from=\"192.168.1.0/24\"')) }}"
     admin_key_opts: "{{ user_key_options | default('from=\"192.168.1.0/24\"') }}"
 
     default_users:
@@ -238,3 +238,18 @@
         mode: '0755'
         owner: "{{ 'labadmin' if os_family == 'PhotonOS' else 'root' }}"
       when: compose_git_stat.stat.exists
+
+
+# ==============================================================================
+# Phase 3: Tools Setup (維運工具鏈與開機同步服務)
+# ==============================================================================
+- name: "Phase 3: 部署標準維運工具鏈 (Operations Toolchain & Boot Sync)"
+  hosts: "{{ target_hosts | default('dev,servers') }}"
+  gather_facts: true
+  become: true
+  tags:
+    - tools
+    - tools_setup
+
+  roles:
+    - role: ../roles/tools

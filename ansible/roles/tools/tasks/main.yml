@@ -60,6 +60,38 @@
     group: root
     mode: '0755'
 
+- name: 探測控制端是否具備本機 .gitea_token
+  ansible.builtin.stat:
+    path: "{{ token_config_dir }}/.gitea_token"
+  delegate_to: localhost
+  become: false
+  register: local_gitea_token_stat
+  when: (ops_gitea_token | default('')) == ''
+
+- name: 部署受限 Gitea Token 至目標節點 ({{ token_config_dir }}/.gitea_token)
+  ansible.builtin.copy:
+    content: "{{ ops_gitea_token }}\n"
+    dest: "{{ token_config_dir }}/.gitea_token"
+    owner: "{{ admin_user | default('labadmin') }}"
+    group: root
+    mode: '0600'
+  no_log: true
+  when: (ops_gitea_token | default('')) != ''
+  failed_when: false
+
+- name: 從控制端同步受限 Gitea Token 至目標節點 ({{ token_config_dir }}/.gitea_token)
+  ansible.builtin.copy:
+    src: "{{ token_config_dir }}/.gitea_token"
+    dest: "{{ token_config_dir }}/.gitea_token"
+    owner: "{{ admin_user | default('labadmin') }}"
+    group: root
+    mode: '0600'
+  no_log: true
+  when:
+    - (ops_gitea_token | default('')) == ''
+    - local_gitea_token_stat.stat.exists | default(false)
+  failed_when: false
+
 # ------------------------------------------------------------------------------
 # 3. 部署工具代碼庫 (優先從控制端 / Runner 同步，備選自 Gitea 檢出)
 # ------------------------------------------------------------------------------
@@ -165,7 +197,9 @@
     force: yes
   loop: "{{ cli_symlinks }}"
 
+- name: 部署開機金鑰自癒服務單元 (/etc/systemd/system/lab-boot-sync.service)
   ansible.builtin.copy:
+    dest: /etc/systemd/system/lab-boot-sync.service
     owner: root
     group: root
     mode: '0644'
@@ -179,6 +213,7 @@
       [Service]
       Type=oneshot
       RemainAfterExit=yes
+      ExecStart={{ bin_symlink_dir }}/lab-boot-sync
       StandardOutput=journal
       StandardError=journal
       TimeoutStartSec=60
@@ -188,7 +223,9 @@
   when: (ansible_facts.service_mgr | default('')) == 'systemd'
   failed_when: false
 
+- name: 啟用開機金鑰自癒服務 (lab-boot-sync.service)
   ansible.builtin.systemd:
+    name: lab-boot-sync.service
     daemon_reload: yes
     enabled: yes
   when: (ansible_facts.service_mgr | default('')) == 'systemd'

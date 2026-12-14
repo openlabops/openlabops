@@ -14,7 +14,7 @@
   vars:
     endpoint_name: "{{ host_name | default('workstation') }}"
     target_account: "{{ target_user | default('labadmin') }}"
-    ip_allowed_cidrs: 'from="192.168.1.0/24"'
+    ip_allowed_cidrs: 'from="10.150.0.0/24,192.168.1.0/24,192.168.2.0/24"'
 
   tasks:
     - name: 依優先順序探測公鑰檔案 (傳入變數 -> ~/.ssh/ -> CI runner -> 本地 secrets repo)

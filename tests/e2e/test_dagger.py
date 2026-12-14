@@ -154,6 +154,9 @@ def main():
     if args.kvm_node:
         print_header(f"OpenLabOps Mode B: Single-Node Containerized KVM Deep Verification ({args.kvm_node})")
         kvm_script = REPO_ROOT / "tests" / "bin" / "test-kvm-node"
+        if not kvm_script.exists():
+            print(f"  [!] Notice: {kvm_script} is not present in this edition (KVM deep test skipped).")
+            sys.exit(0)
         ok = run_step(f"Containerized KVM Deep Test ({args.kvm_node})", [str(kvm_script), args.kvm_node])
         sys.exit(0 if ok else 1)
 

@@ -86,7 +86,7 @@ flowchart TD
 
 ## 4. OpenLabOps 蒸餾過濾規則與雙軌架構 (Isolation & Decoupling Contract)
 
-為嚴格遵循 OpenLabOps [`[INV-04] Core Scope Boundaries`](file:///home/labadmin/openlabops/AGENTS.md) 與 [`[INV-05] Extensible Isolation`](file:///home/labadmin/openlabops/AGENTS.md)，合成引擎在執行 `--distill-openlab` 時將 `openlabops` 母體直接蒸餾成開源版 `openlabops` 控制台，強制實施以下過濾、解耦與自舉機制：
+為嚴格遵循 OpenLabOps [`[INV-04] Core Scope Boundaries`](../../AGENTS.md) 與 [`[INV-05] Extensible Isolation`](../../AGENTS.md)，合成引擎在執行 `--distill-openlab` 時將 `openlabops` 母體直接蒸餾成開源版 `openlabops` 控制台，強制實施以下過濾、解耦與自舉機制：
 
 1. **Ansible 角色、劇本與變數過濾**：
    - 排除 `roles/gateway/`（BSD 專屬防火牆）。

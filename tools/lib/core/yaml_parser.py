@@ -12,16 +12,33 @@ from pathlib import Path
 from typing import Any, Dict, List, Union
 
 
+def _strip_inline_comment(s: str) -> str:
+    """剝離引號外的行內 YAML # 註解"""
+    in_sq = False
+    in_dq = False
+    escaped = False
+    for idx, ch in enumerate(s):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_dq:
+            escaped = True
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+        elif ch == "#" and not in_sq and not in_dq:
+            if idx == 0 or s[idx - 1] in (" ", "\t"):
+                return s[:idx].strip()
+    return s.strip()
+
+
 def parse_scalar(val_str: str) -> Any:
     """將 YAML 純量或行內列表字串轉換為對應之 Python 型別"""
-    s = val_str.strip()
+    s = _strip_inline_comment(val_str)
     if not s:
         return ""
-    if not ((s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'"))):
-        if " #" in s:
-            s = s.split(" #", 1)[0].strip()
-        elif "\t#" in s:
-            s = s.split("\t#", 1)[0].strip()
     if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
         return s[1:-1]
     if s.startswith("[") and s.endswith("]"):
@@ -85,10 +102,19 @@ def parse_yaml_text(text: str) -> Dict[str, Any]:
                 new_dict: Dict[str, Any] = {}
                 if v_str and not v_str.startswith("#"):
                     new_dict[k] = parse_scalar(v_str)
+                    parent.append(new_dict)
+                    stack.append((indent, new_dict))
                 else:
-                    new_dict[k] = {}
-                parent.append(new_dict)
-                stack.append((indent, new_dict))
+                    next_is_list = False
+                    if idx + 1 < len(raw_lines):
+                        next_indent, next_stripped = raw_lines[idx + 1]
+                        if next_indent > indent and next_stripped.startswith("- "):
+                            next_is_list = True
+                    sub_container: Union[List[Any], Dict[str, Any]] = [] if next_is_list else {}
+                    new_dict[k] = sub_container
+                    parent.append(new_dict)
+                    stack.append((indent, new_dict))
+                    stack.append((indent + 2, sub_container))
             else:
                 parent.append(parse_scalar(item_content))
         elif ":" in stripped:

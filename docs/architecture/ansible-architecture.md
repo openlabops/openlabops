@@ -26,7 +26,7 @@
 6. **帳號權限嚴格隔離 (Account Privilege Isolation)**：
    - **`lab` 帳號**：專屬於 Ansible 自動化運維與 CI/CD 執行，全域使用 `ansible.key` 免密連線，嚴禁混用為一般使用者連線，保留為災難救援通道。
    - **`labadmin` 帳號**：專屬於管理者與內部節點通用 SSH 登入，支援端點公鑰登入與可選之 2FA 密碼雙重認證。
-   - **`id_user.key`**：全網最高權限萬能管理金鑰 (Universal Master Admin Key)，用於管理者統籌管理整個 Homelab 及 OpenLabOps 基礎設施。在底層封閉韌體設備 (`appliances`: Storage 儲存、Virtualization 宿主機) 上，為**唯一被允許存取**之 SSH 金鑰 (user: root)，並嚴格限制僅允許自內部網管網段 `192.168.1.0/24` 存取。
+   - **`id_user.key`**：全網最高權限萬能管理金鑰 (Universal Master Admin Key)，用於管理者統籌管理整個 Homelab 及 OpenLabOps 基礎設施。在底層封閉韌體設備 (`appliances`: Storage 儲存、Virtualization 宿主機) 上，為**唯一被允許存取**之 SSH 金鑰 (user: root)，並嚴格限制僅允許自內部網管網段 `192.168.1.0/24, 192.168.2.0/24` 存取。
 
 
 ---

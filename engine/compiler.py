@@ -176,12 +176,18 @@ def _stdlib_eval_expr(expr: str, ctx: dict):
 
 
 def _eval_condition(cond_str: str, ctx: dict) -> bool:
-    """純標準庫評估 {% if ... %} 條件表達式 (支援 and, or, is defined, is mapping, is iterable, ==, !=)"""
+    """純標準庫評估 {% if ... %} 條件表達式 (支援 and, or, not, bool 字面量, is defined, is mapping, is iterable, ==, !=)"""
     cond_str = cond_str.strip()
+    if cond_str in ("true", "True"):
+        return True
+    if cond_str in ("false", "False"):
+        return False
     if " or " in cond_str:
         return any(_eval_condition(part, ctx) for part in cond_str.split(" or "))
     if " and " in cond_str:
         return all(_eval_condition(part, ctx) for part in cond_str.split(" and "))
+    if cond_str.startswith("not "):
+        return not _eval_condition(cond_str[4:], ctx)
     if cond_str.endswith(" is not defined"):
         var_path = cond_str[:-15].strip()
         return _lookup_path(var_path, ctx) is None
@@ -413,13 +419,17 @@ def sync_directory_tree(
     transform_text_fn=None,
     rename_fn=None,
     allowlist_fn=None,
+    preserve_prefixes=None,
 ):
-    """遞迴同步目錄樹，支援比對、相對路徑排除、檔名改寫與文字脫敏轉換"""
+    """遞迴同步目錄樹，支援比對、相對路徑排除、檔名改寫、過時檔案清理與文字脫敏轉換"""
     if exclude_names is None:
         exclude_names = set()
+    if preserve_prefixes is None:
+        preserve_prefixes = set()
     default_ignores = {"__pycache__", ".git", ".DS_Store"}
 
     total_synced = 0
+    expected_dst_files = set()
     if not src.exists():
         return total_synced
 
@@ -460,6 +470,7 @@ def sync_directory_tree(
                     continue
 
             target_file_rel = rel_root / dest_name if rel_root != Path(".") else Path(dest_name)
+            expected_dst_files.add(str(target_file_rel.as_posix()))
             dst_file = dst / target_file_rel
 
             new_bytes = None
@@ -501,16 +512,28 @@ def sync_directory_tree(
                     print(f"      \033[33m[DIFF/NEW]\033[0m {target_file_rel}")
 
     if apply and delete_stale and dst.exists():
+        def _is_preserved(rel_f: str) -> bool:
+            for pref in preserve_prefixes:
+                if pref.endswith("/") and rel_f.startswith(pref):
+                    return True
+                if rel_f == pref or rel_f.startswith(pref + "/"):
+                    return True
+            return False
+
         for root, dirs, files in os.walk(dst, topdown=False):
             rel_path = Path(root).relative_to(dst)
-            src_dir = src / rel_path
             for f in files:
                 rel_f_str = str((rel_path / f).as_posix()) if rel_path != Path(".") else f
+                if _is_preserved(rel_f_str):
+                    continue
                 if (allowlist_fn and not allowlist_fn(rel_f_str)) or is_excluded(rel_f_str, f) or any(f.endswith(ext) for ext in [".pyc", ".pyo"]):
                     (Path(root) / f).unlink(missing_ok=True)
                     print(f"      \033[31m[REMOVED EXCLUDED/NON-WHITELIST]\033[0m {rel_f_str}")
                     continue
-            if not src_dir.exists() and not os.listdir(root):
+                if rel_f_str not in expected_dst_files:
+                    (Path(root) / f).unlink(missing_ok=True)
+                    print(f"      \033[31m[REMOVED STALE]\033[0m {rel_f_str}")
+            if Path(root) != dst and not os.listdir(root):
                 try:
                     os.rmdir(root)
                 except Exception:

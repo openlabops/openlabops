@@ -162,7 +162,7 @@ openlab-ansible/roles/
     - role: users
       vars:
         manage_users:
-          - name: "{{ cluster_ansible_user | default('lab') }}"
+          - name: "{{ cluster_ansible_user | default('ansible') }}"
             group: "{{ 'wheel' if ansible_system == 'BSD' else 'root' }}"
             sudoer_nopasswd: true
 

@@ -32,9 +32,9 @@ flowchart TD
 
 #### 2.1 視角 A：控制端私鑰狀態與存活監控 (Client-Side Key Lifecycle)
 - **受控金鑰清冊**：
-  - `id_user.key` / `openlab.pub`（萬能管理金鑰，編碼：`ed25519`）
-  - `ansible.key` / `lab.pub`（Ansible 自動化金鑰，編碼：`ed25519`）
-  - `git.key` / `git-openlab.pub`（版控 Gitea/GitHub 認證金鑰，編碼：`ed25519`）
+  - `id_user.key` / `id_user.pub`（萬能管理金鑰，編碼：`ed25519`）
+  - `ansible.key` / `ansible.pub`（Ansible 自動化金鑰，編碼：`ed25519`）
+  - `git.key` / `git.pub`（版控 Gitea/GitHub 認證金鑰，編碼：`ed25519`）
 - **存活時長推算與生命週期警告**：
   - `0 - 29 天`：🟢 **良好** (`FRESH`) - 新建立或剛輪換之金鑰。
   - `30 - 90 天`：🟢 **正常** (`NORMAL`) - 處於健康安全使用週期。

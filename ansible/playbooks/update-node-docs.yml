@@ -4,7 +4,7 @@
 # Target: servers,hypervisors (or override via --extra-vars "target_hosts=...")
 # Architecture:
 #   - 資料層 (SSOT): 輸出純淨、結構化之 JSON (node_<hostname>.json) 至 openlab-configs
-#   - 表現層 (View): 透過 render_node_doc.py 轉換為美觀 Markdown 同步至 Private-Vault
+#   - 表現層 (View): 透過 render_node_doc.py 轉換為美觀 Markdown 同步至 Knowledge-Base
 # ==============================================================================
 - name: 全網伺服器狀態即時審計與節點手冊更新 (Linux)
   hosts: "{{ target_servers | default('servers') }}"
@@ -15,11 +15,11 @@
   vars:
     configs_docs_dir: "{{ host_configs_dir | default(lookup('env', 'HOME') + '/openlab-configs/node-information') }}"
     alt_configs_docs_dir: "/tmp/openlab-configs/node-information"
-    private_vault_dir: "{{ lookup('env', 'HOME') }}/Private-Vault/80_Raw_Data/Homelab/Node Information"
+    private_vault_dir: "{{ lookup('env', 'HOME') }}/Knowledge-Base/Nodes"
 
   pre_tasks:
     # --------------------------------------------------------------------------
-    # 0. 本地環境偵測 (openlab-configs 與 Private-Vault 目錄)
+    # 0. 本地環境偵測 (openlab-configs 與 Knowledge-Base 目錄)
     # --------------------------------------------------------------------------
     - name: 檢查 openlab-configs 目錄位置
       ansible.builtin.stat:
@@ -28,7 +28,7 @@
       delegate_to: localhost
       run_once: true
 
-    - name: 檢查 Private-Vault 目錄是否存在
+    - name: 檢查 Knowledge-Base 目錄是否存在
       ansible.builtin.stat:
         path: "{{ private_vault_dir }}"
       register: vault_stat
@@ -125,7 +125,7 @@
         mode: '0644'
       delegate_to: localhost
 
-    - name: 同步渲染人類手冊 (Markdown) 至 Private-Vault (若目錄存在)
+    - name: 同步渲染人類手冊 (Markdown) 至 Knowledge-Base (若目錄存在)
       ansible.builtin.command: >
         {{ playbook_dir }}/../../openlab-tools/bin/render-node-doc
         /tmp/fetched_nodes/node_{{ inventory_hostname }}.json

@@ -1,7 +1,7 @@
 package schema
 
 // OpenLabOps Operational & Architectural Invariants Specification
-// [INV-01] ~ [INV-11] Hard Architectural Invariants
+// [INV-01] ~ [INV-12] Hard Architectural Invariants
 // Single Source of Truth (SSOT) for OpenLabOps open-source operations engine.
 
 #Invariant: {
@@ -121,7 +121,7 @@ package schema
 		rules: [
 			"Dagger and containers exist solely to test if production tools can complete tasks",
 			"STRICTLY FORBIDDEN to create mock-only bypass scripts or test-only tooling",
-			"Sandbox tests must invoke bin/lab-init, bin/lab-node, engine/classifier.py directly",
+			"Sandbox tests must invoke bin/lab-init, tools/bin/lab-node, engine/classifier.py directly",
 		]
 	}
 
@@ -146,6 +146,18 @@ package schema
 			"All test, install, and bootstrap temporary files MUST reside under /tmp/",
 			"All temporary directories and files MUST be purged upon completion via finally or trap EXIT",
 			"Repository working tree must never be polluted by untracked test or install artifacts",
+		]
+	}
+
+	inv_12: #Invariant & {
+		id:          "[INV-12]"
+		name:        "Zero-Leakage Sanitization Gate"
+		strictness:  "NON-NEGOTIABLE"
+		description: "Distilled repository and generated manifests must contain zero private infrastructure identifiers, credentials, or duplicate placeholder CIDRs."
+		rules: [
+			"Zero private cloud hostnames, public IPs, internal domains, or operator credentials",
+			"Distinct network roles use distinct RFC 1918 / RFC 5737 documentation CIDRs",
+			"Automated sanitization gate verifies clean output on distillation",
 		]
 	}
 }

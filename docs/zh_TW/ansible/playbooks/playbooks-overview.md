@@ -108,6 +108,6 @@ ansible-playbook --syntax-check -i inventory/hosts.yml playbooks/deploy-wsl-key.
 ```bash
 ansible-playbook -i inventory/hosts.yml playbooks/rotate-ansible-keys.yml \
   --tags "add_new_key" \
-  --extra-vars "new_pub_key_path=/tmp/ssh_rotation/lab.pub"
+  --extra-vars "new_pub_key_path=/tmp/ssh_rotation/ansible.pub"
 ```
 

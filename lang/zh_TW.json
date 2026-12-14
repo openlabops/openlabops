@@ -23,7 +23,8 @@
     "processing": "處理中...",
     "tui_nav_tip": "使用上下方向鍵移動，空白鍵勾選，Enter 確認送出。",
     "skip_all": "略過全部",
-    "back": "返回"
+    "back": "返回",
+    "cli_version": "顯示版本資訊"
   },
   "badges": {
     "authorized": "受控合法",
@@ -200,16 +201,7 @@
     "backup_mode_opt1": "🚀 [預設一鍵] 依序執行閘道備份與本機共用組態廣播 (Family Deploy)",
     "backup_mode_opt2": "💾 進入 lab-backup 獨立控制台 (單項備份、共用組態採集廣播)",
     "backup_confirm": "確定要依序執行網關備份與共用組態全網廣播？",
-    "lab_status_desc": "全網伺服器狀態儀表板與即時巡檢",
-    "lab_ssh_desc": "智慧互動式 SSH 連線終端",
-    "lab_node_desc": "節點動態納管與事實探測工具",
-    "lab_upgrade_desc": "多節點並行套件升級維護套件",
-    "lab_backup_desc": "配置打包與 NAS 備份工具",
-    "lab_config_desc": "本機宣告設定管理與 GitOps 雙向同步",
-    "lab_init_desc": "Day-0 一鍵開箱端到端初始化指揮官",
-    "lab_diff_desc": "實時狀態與宣告庫存差異比對",
-    "lab_apply_desc": "宣告式配置收斂與分發",
-    "lab_test_desc": "虛擬沙箱自動化建置與測試驗證套件"
+    "exit_msg": "已退出 lab-tools 控制台。"
   },
   "status": {
     "header_title": "叢集即時狀態儀表板 (lab-status)",
@@ -234,6 +226,10 @@
     "audit_rogue": "✖ 發現 {count} 個非法後門金鑰",
     "audit_residual": "▲ 發現 {count} 個舊版殘留",
     "card_nodes": "🖥️  全網節點套件與系統更新現況 (Nodes & Live Updates)",
+    "group_workstation": "控制台與端點 (Workstations)",
+    "group_gateway": "閘道與網路 (Gateways & Network)",
+    "group_server": "伺服器節點 (Servers)",
+    "group_appliance": "儲存與虛擬化 (Storage & Hypervisors)",
     "probe_elapsed": "全網活體探測耗時: {sec}s",
     "col_node": "節點主機",
     "col_distro": "OS 發行版",
@@ -376,7 +372,8 @@
     "cli_rm_no_revoke": "略過自遠端 authorized_keys 移除公鑰之動作",
     "cli_list": "列出已納管節點",
     "cli_sync": "重新同步與計算快照",
-    "prompt_target_ip": "請輸入目標節點 IP 位址: "
+    "prompt_target_ip": "請輸入目標節點 IP 位址: ",
+    "cli_password": "初始 SSH / Sudo 密碼 (選填)"
   },
   "boot_sync": {
     "cli_desc": "OpenLabOps 通用節點開機公鑰同步器與防鎖死守衛 [INV-01, INV-02]",
@@ -417,5 +414,93 @@
     "exit_label": "離開 (Exit)",
     "prompt_cat": "請選擇領域分類 (1-3, 0 退出): ",
     "goodbye": "再見！"
+  },
+  "backup": {
+    "cli_desc": "OpenLabOps 叢集備份與共用組態工具 (lab-backup)",
+    "cli_all": "執行閘道備份並向全網廣播共用組態",
+    "cli_gateway": "備份 閘道防火牆與 DNS 組態",
+    "cli_broadcast": "採集本機組態並向全網廣播共用變更",
+    "cli_source": "指定組態採集來源主機 (預設: localhost)"
+  },
+  "clean_auth": {
+    "cli_desc": "稽核並清理遠端 authorized_keys 中的過期或未授權公鑰",
+    "cli_target": "目標主機或 Ansible 群組 (預設: all)",
+    "cli_apply": "實際套用變更並移除過期/未授權公鑰 (預設僅預覽)",
+    "cli_check": "僅稽核比對而不修改遠端檔案 (預設行為)",
+    "cli_yes": "使用 --apply 時跳過確認提示"
+  },
+  "gen_key": {
+    "cli_desc": "OpenLabOps 端點 SSH 金鑰產製與派發工具",
+    "cli_hostname": "端點主機名稱 (例如: laptop, desktop, workstation)",
+    "cli_passphrase": "指定私鑰保護密碼 (預設由終端安全互動輸入)",
+    "cli_force": "強制重新產生 SSH 金鑰對",
+    "cli_gitea": "強制透過 Gitea CI Runner 派發部署"
+  },
+  "info": {
+    "cli_desc": "OpenLabOps 節點資訊巡檢與工作區同步工具 (lab-info)",
+    "cli_all": "執行遠端巡檢、Pull 同步工作區並渲染 Markdown 手冊",
+    "cli_dispatch": "僅觸發 Gitea Actions 節點巡檢工作流",
+    "cli_pull": "僅 Pull 更新本機 openlab-configs 工作區",
+    "cli_render": "僅依本機 JSON 渲染 Markdown 手冊"
+  },
+  "revoke_key": {
+    "cli_desc": "OpenLabOps 端點 SSH 公鑰撤銷工具",
+    "cli_hostname": "欲撤銷公鑰之端點主機名稱",
+    "cli_keep": "保留 openlab-secrets 倉庫中的公鑰備份",
+    "cli_local": "強制使用本機 Ansible 執行 (預設: Gitea API)",
+    "cli_yes": "跳過互動確認提示"
+  },
+  "setup": {
+    "cli_desc": "OpenLabOps 伺服器初始化觸發工具 (lab-setup)",
+    "cli_list": "列出所有已註冊的 Setup 觸發步驟",
+    "cli_all": "依序執行所有已啟用的 Setup 觸發步驟",
+    "cli_provision": "對伺服器群執行基線配置與容器環境建置",
+    "cli_step": "執行指定 Step ID (例如: system_base_provisioning, pull_docker_compose)",
+    "cli_target": "目標伺服器群組 (預設: servers)",
+    "cli_mode": "執行模式: gitea (預設) 或 local"
+  },
+  "ssh": {
+    "cli_desc": "OpenLabOps SSH 管理與金鑰輪換套件 (lab-ssh)",
+    "cli_rotate_ansible": "派發 Ansible 自動化 SSH 金鑰輪換",
+    "cli_rotate_storage": "派發儲存與 Virtualization SSH 金鑰輪換",
+    "cli_rotate_git": "派發 Git 平台 SSH 金鑰輪換",
+    "cli_rotate_all": "依序輪換全網伺服器金鑰 (Ansible, Storage, Git)",
+    "cli_target": "輪換後派發目標端點 (預設: control-node)",
+    "cli_gen_key": "產製本機端點金鑰並部署至伺服器 (可選主機名稱)",
+    "cli_revoke": "撤銷指定端點之 SSH 公鑰 (例如: --revoke laptop)",
+    "cli_clean_auth": "稽核並清理遠端 authorized_keys 中的過期或未授權公鑰",
+    "cli_apply": "為 --clean-auth-keys 實際套用清理變更 (預設僅預覽)",
+    "cli_sync_config": "同步標準 ~/.ssh/config 主機別名",
+    "cli_sync_keys": "同步本機受控 SSH 私鑰與公鑰"
+  },
+  "sync_cfg": {
+    "cli_desc": "OpenLabOps 標準 SSH 客戶端組態同步工具",
+    "cli_target": "目標 SSH 組態路徑 (預設: ~/.ssh/config)",
+    "cli_profile": "SSH 組態 Profile 目錄名稱",
+    "cli_check": "僅檢查差異而不寫入變更",
+    "cli_force": "強制覆寫並備份既有檔案",
+    "cli_deploy": "透過 Gitea Runner 將最新 ssh-config 部署至目標節點",
+    "cli_node": "指定 --deploy 目標節點或群組 (預設: all:!appliances)"
+  },
+  "sync_keys": {
+    "cli_desc": "OpenLabOps 受控 SSH 金鑰同步工具",
+    "cli_node": "透過 Gitea Runner 部署金鑰之目標節點/群組 (例如: control-node, servers)",
+    "cli_user": "遠端節點目標使用者 (預設: labadmin)",
+    "cli_keys": "欲同步之受控金鑰名稱清單",
+    "cli_check": "僅檢查差異而不寫入變更",
+    "cli_force": "強制覆寫並修正檔案權限"
+  },
+  "sync_tools": {
+    "cli_desc": "OpenLabOps 工具鏈自動更新與版本管理器",
+    "cli_check": "僅檢查遠端新版本而不寫入變更",
+    "cli_force": "即使版本相同仍強制重新安裝",
+    "cli_local": "優先從本機開發工作區同步工具鏈",
+    "cli_node": "透過 Gitea Runner 部署或更新之目標節點/群組 (例如: control-node, servers)"
+  },
+  "upgrade": {
+    "cli_desc": "OpenLabOps 叢集套件升級工具 (lab-upgrade)",
+    "cli_hosts": "指定欲升級之目標節點 (預設: 自動挑選待更新節點)",
+    "cli_serial": "使用循序單台串流日誌模式升級 (預設: 並行看板)",
+    "cli_force": "免確認直接啟動升級作業"
   }
 }

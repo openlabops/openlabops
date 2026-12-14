@@ -32,7 +32,7 @@ from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_
 from core.version import get_local_version, get_remote_version, compare_versions, print_version
 from core.gitea_api import load_gitea_token, GITEA_URL, REPO_OWNER, fetch_repo_raw, list_repo_contents
 from core.config import get_path, get_managed_keys, get_repo_name, is_openlab, TOOLS_ROOT
-from core.live_probe import probe_all_cluster_nodes, probe_single_node, CLUSTER_TARGETS
+from core.live_probe import probe_all_cluster_nodes, probe_single_node, get_live_cluster_targets, fast_tcp_alive_check
 from core.i18n import t, get_locale
 
 SSH_DIR = get_path("ssh_dir", os.path.expanduser("~/.ssh"))
@@ -50,6 +50,7 @@ EXPECTED_SYMLINKS = [
     "lab-ssh",
     "lab-info",
     "lab-backup",
+    "lab-boot-sync",
     "lab-upgrade",
     "lab-git-watch",
     "lab-man",
@@ -134,19 +135,35 @@ def card_row(content: str, color: str = "\033[1;36m", width: int = CARD_WIDTH) -
 
 
 def get_key_meta(key_path: str) -> tuple:
-    """透過 ssh-keygen -lf 獲取金鑰指紋、Comment 與演算法類型"""
+    """
+    透過 ssh-keygen 獲取金鑰指紋、Comment 與演算法類型。
+    若為私鑰 (*.key)，優先以 ssh-keygen -yf 直接自私鑰推導公鑰再計算指紋，
+    避免 OpenSSH 自動讀取同目錄下殘留之舊版 .key.pub 檔案。
+    """
     if not os.path.exists(key_path):
         return "", "", ""
     try:
-        res = subprocess.run(
-            ["ssh-keygen", "-lf", key_path],
-            capture_output=True, text=True, check=True
-        )
+        if not key_path.endswith(".pub"):
+            pub_res = subprocess.run(
+                ["ssh-keygen", "-yf", key_path],
+                capture_output=True, text=True, check=True
+            )
+            res = subprocess.run(
+                ["ssh-keygen", "-lf", "-"],
+                input=pub_res.stdout, capture_output=True, text=True, check=True
+            )
+        else:
+            res = subprocess.run(
+                ["ssh-keygen", "-lf", key_path],
+                capture_output=True, text=True, check=True
+            )
         parts = res.stdout.strip().split()
         if len(parts) >= 2:
             fp = parts[1]
             ktype = parts[-1].strip("()") if parts[-1].startswith("(") else "unknown"
             comment = " ".join(parts[2:-1]) if len(parts) > 3 else ""
+            if comment == "no comment":
+                comment = ""
             return fp, comment, ktype
     except Exception:
         pass
@@ -280,6 +297,26 @@ def check_ssh_keys_alignment(quick: bool = False) -> dict:
         local_exists = os.path.exists(local_path)
         local_fp, local_comment, local_ktype = get_key_meta(local_path) if local_exists else ("", "", "")
 
+        # 與對應公鑰 (.pub) 進行指紋交叉比對，優先比對本地 secrets 倉庫，其次本機 .pub
+        pub_name = key_file[:-4] + ".pub" if key_file.endswith(".key") else f"{key_file}.pub"
+        pub_candidates = []
+        if SECRETS_DIR and os.path.exists(os.path.join(SECRETS_DIR, pub_name)):
+            pub_candidates.append(os.path.join(SECRETS_DIR, pub_name))
+        local_pub_path = os.path.join(SSH_DIR, pub_name)
+        if os.path.exists(local_pub_path):
+            pub_candidates.append(local_pub_path)
+
+        pub_fp, pub_comment = "", ""
+        for pc in pub_candidates:
+            pfp, pcmt, _ = get_key_meta(pc)
+            if pfp:
+                pub_fp, pub_comment = pfp, pcmt
+                break
+
+        aligned = bool(local_exists and (not pub_fp or local_fp == pub_fp))
+        if aligned and pub_comment:
+            local_comment = pub_comment
+
         perm_ok = False
         perm_str = ""
         if local_exists:
@@ -301,7 +338,7 @@ def check_ssh_keys_alignment(quick: bool = False) -> dict:
             "local_fp": local_fp,
             "perm_str": perm_str,
             "perm_ok": perm_ok,
-            "aligned": local_exists,
+            "aligned": aligned,
         })
 
     auth_probes = {}
@@ -344,18 +381,112 @@ def check_ssh_keys_alignment(quick: bool = False) -> dict:
     }
 
 
+def reconcile_keys_with_live_authorized_keys(keys_data: dict, live_nodes_map: dict) -> dict:
+    """
+    以全網節點活體 authorized_keys 與 Git SSH 探測結果為準，
+    交叉驗證本機受控私鑰是否真正與伺服器端對齊 (非僅比對本機 .pub)。
+    """
+    if not keys_data or not live_nodes_map:
+        return keys_data
+
+    online_fps = set()
+    ansible_account_fps = set()
+    kvm_fps = set()
+    for _, node_res in live_nodes_map.items():
+        if node_res.get("status") != "ONLINE":
+            continue
+        for k in node_res.get("keys", []):
+            fp = k.get("fingerprint", "")
+            if not fp:
+                continue
+            online_fps.add(fp)
+            acc = k.get("account", "")
+            if acc in ("lab", "ansible"):
+                ansible_account_fps.add(fp)
+            if node_res.get("package_manager") == "esxcli" or "kvm" in str(node_res.get("os", "")).lower():
+                kvm_fps.add(fp)
+
+    auth_probes = keys_data.get("auth_probes", {})
+    for k_item in keys_data.get("keys", []):
+        if not k_item.get("local_exists") or not k_item.get("local_fp"):
+            continue
+        kname = k_item.get("key_name", "")
+        lfp = k_item["local_fp"]
+        if kname in ("git.key", "git.key"):
+            if "gitea" in auth_probes:
+                k_item["aligned"] = bool(auth_probes["gitea"])
+        elif kname == "ansible.key":
+            if kvm_fps:
+                k_item["aligned"] = (lfp in kvm_fps)
+        elif kname in ("ansible.key", "ansible.key"):
+            if ansible_account_fps:
+                k_item["aligned"] = (lfp in ansible_account_fps)
+        elif kname in ("id_user.key", "id_user.key"):
+            if online_fps:
+                k_item["aligned"] = (lfp in online_fps)
+
+    return keys_data
+
+
+def reconcile_keys_with_live_authorized_keys(keys_data: dict, live_nodes_map: dict) -> dict:
+    """
+    以全網節點活體 authorized_keys 與 Git SSH 探測結果為準，
+    交叉驗證本機受控私鑰是否真正與伺服器端對齊 (非僅比對本機 .pub)。
+    """
+    if not keys_data or not live_nodes_map:
+        return keys_data
+
+    online_fps = set()
+    ansible_account_fps = set()
+    kvm_fps = set()
+    for _, node_res in live_nodes_map.items():
+        if node_res.get("status") != "ONLINE":
+            continue
+        for k in node_res.get("keys", []):
+            fp = k.get("fingerprint", "")
+            if not fp:
+                continue
+            online_fps.add(fp)
+            acc = k.get("account", "")
+            if acc in ("lab", "ansible"):
+                ansible_account_fps.add(fp)
+            if node_res.get("package_manager") == "esxcli" or "kvm" in str(node_res.get("os", "")).lower():
+                kvm_fps.add(fp)
+
+    auth_probes = keys_data.get("auth_probes", {})
+    for k_item in keys_data.get("keys", []):
+        if not k_item.get("local_exists") or not k_item.get("local_fp"):
+            continue
+        kname = k_item.get("key_name", "")
+        lfp = k_item["local_fp"]
+        if kname in ("git.key", "git.key"):
+            if "gitea" in auth_probes:
+                k_item["aligned"] = bool(auth_probes["gitea"])
+        elif kname == "ansible.key":
+            if kvm_fps:
+                k_item["aligned"] = (lfp in kvm_fps)
+        elif kname in ("ansible.key", "ansible.key"):
+            if ansible_account_fps:
+                k_item["aligned"] = (lfp in ansible_account_fps)
+        elif kname in ("id_user.key", "id_user.key"):
+            if online_fps:
+                k_item["aligned"] = (lfp in online_fps)
+
+    return keys_data
+
+
 def load_ssot_secrets_keys() -> dict:
     """自本地 ~/.ssh/ 與 Gitea API 載入所有受控公鑰資訊 (SSOT)"""
     ssot_keys = {}
     pub_files = []
 
-    # 1. 優先從本地 ~/.ssh/*.pub 讀取
-    local_pubs = glob.glob(os.path.join(SSH_DIR, "*.pub"))
-    pub_files.extend(local_pubs)
-
-    # 2. 若本地已有 openlab-secrets 倉庫
+    # 1. 若本地已有 openlab-secrets 倉庫，優先作為 SSOT 基準
     if SECRETS_DIR and os.path.exists(SECRETS_DIR):
         pub_files.extend(glob.glob(os.path.join(SECRETS_DIR, "*.pub")))
+
+    # 2. 補充本機 ~/.ssh/*.pub
+    local_pubs = glob.glob(os.path.join(SSH_DIR, "*.pub"))
+    pub_files.extend(local_pubs)
 
     pub_files = list(dict.fromkeys(pub_files))
 
@@ -455,29 +586,13 @@ def audit_node_authorized_keys(ssot_keys: dict, live_nodes_map: dict = None) -> 
                     badge = f"\033[33m▲ POLICY ({desc})\033[0m"
                     summary["policy_violation_count"] += 1
             else:
-                # 檢查是否為已輪換之舊版受控金鑰 (由 comment 前綴判斷)
-                is_known_family = False
-                known_families = [("ansible-", "ansible.key"), ("git-", "git.key"), ("user-", "id_user.key")]
-                if not is_openlab():
-                    known_families.extend([("openlab-", "id_user.key"), ("lab-ansible-", "ansible.key"),
-                                           ("gateway-", "gateway.key"), ("git-openlab-", "git.key")])
-                for prefix, k_name in known_families:
-                    if comment.startswith(prefix):
-                        is_known_family = True
-                        key_id = f"{k_name} (舊版)"
-                        status = "RESIDUAL"
-                        desc = "舊版殘留"
-                        badge = "\033[33m▲ RESIDUAL (舊版殘留)\033[0m"
-                        summary["residual_count"] += 1
-                        break
-
-                if not is_known_family:
-                    key_id = "未知金鑰"
-                    status = "ROGUE"
-                    desc = "非法未受控"
-                    badge = "\033[31m✖ ROGUE (非法未受控)\033[0m"
-                    summary["rogue_count"] += 1
-                    summary["has_rogue_keys"] = True
+                # 安全原則：絕不憑未受信任之 comment 字串將未知公鑰降級為 RESIDUAL（避免偽造 comment 繞過 ROGUE 告警）
+                key_id = "未知金鑰"
+                status = "ROGUE"
+                desc = "非法未受控"
+                badge = "\033[31m✖ ROGUE (非法未受控)\033[0m"
+                summary["rogue_count"] += 1
+                summary["has_rogue_keys"] = True
 
             records.append({
                 "hostname": hname,
@@ -498,22 +613,48 @@ def audit_node_authorized_keys(ssot_keys: dict, live_nodes_map: dict = None) -> 
     }
 
 
+def _classify_node_group(target: dict, os_val: str, pkg_mgr: str) -> str:
+    """依節點角色與系統類型歸類為顯示分組 (workstation / gateway / server / appliance)"""
+    role = str(target.get("role", "") or "").lower()
+    os_lower = str(os_val or "").lower()
+    mgr_lower = str(pkg_mgr or "").lower()
+    if role in ("dev", "desktop") or target.get("is_local"):
+        return "workstation"
+    if target.get("is_bsd") or "bsd" in os_lower or mgr_lower in ("pkg", "fbsd-base") or "network" in os_lower:
+        return "gateway"
+    if target.get("is_kvm") or target.get("is_storage") or role in ("hypervisor", "storage") or mgr_lower in ("esxcli", "firmware"):
+        return "appliance"
+    return "server"
+
+
+def _node_group_defs() -> list:
+    """回傳節點分組順序與多語系標題定義"""
+    return [
+        ("workstation", t("status.group_workstation", "控制台與端點 (Workstations)")),
+        ("gateway", t("status.group_gateway", "閘道與網路 (Gateways & Network)")),
+        ("server", t("status.group_server", "伺服器節點 (Servers)")),
+        ("appliance", t("status.group_appliance", "儲存與虛擬化 (Storage & Hypervisors)")),
+    ]
+
+
 def check_nodes_and_packages(live_nodes_map: dict = None) -> dict:
     """彙總伺服器節點即時探測狀態與套件更新現況"""
     nodes_report = []
     if not live_nodes_map:
         return {"nodes": []}
 
-    for target in CLUSTER_TARGETS:
+    for target in get_live_cluster_targets():
         hname = target["name"]
         d = live_nodes_map.get(hname, {})
         os_val = d.get("os", target.get("os", "Linux"))
         status = d.get("status", "ONLINE")
         if "bsd" in os_val.lower() and status == "ONLINE":
+            grp = _classify_node_group(target, os_val, "pkg")
             nodes_report.append({
                 "hostname": hname,
                 "os": os_val,
                 "package_manager": "pkg",
+                "group": grp,
                 "status": status,
                 "upg_count": d.get("upg_count", 0),
                 "upg_samples": d.get("upg_samples", []),
@@ -527,6 +668,7 @@ def check_nodes_and_packages(live_nodes_map: dict = None) -> dict:
                 "hostname": f"{hname}(base)",
                 "os": os_val,
                 "package_manager": "fbsd-base",
+                "group": grp,
                 "status": status,
                 "upg_count": fu_cnt,
                 "upg_samples": [fu_smp] if fu_smp else [],
@@ -535,30 +677,21 @@ def check_nodes_and_packages(live_nodes_map: dict = None) -> dict:
                 "elapsed": 0.0,
             })
         else:
+            pkg_mgr = d.get("package_manager") or target.get("mgr", "generic")
+            err_type = d.get("debug_info", {}).get("error_type", "")
             nodes_report.append({
                 "hostname": hname,
                 "os": os_val,
-                "package_manager": d.get("package_manager", target.get("mgr", "pkg")),
+                "package_manager": pkg_mgr,
+                "group": _classify_node_group(target, os_val, pkg_mgr),
                 "status": status,
+                "error_type": err_type,
                 "upg_count": d.get("upg_count", 0),
                 "upg_samples": d.get("upg_samples", []),
                 "reboot_required": d.get("reboot_required", False),
                 "reboot_reason": d.get("reboot_reason", ""),
                 "elapsed": d.get("elapsed", 0.0),
             })
-
-    # Network 網路設備狀態 (僅在宣告檔有設定且啟用時才採集顯示，杜絕靜態偽造事實 [INV-04])
-        nodes_report.append({
-            "hostname": "Network",
-            "os": "Generic Network",
-            "package_manager": "firmware",
-            "status": "ONLINE",
-            "upg_count": 0,
-            "upg_samples": ["4 設備在線 (32 客戶端)"],
-            "reboot_required": False,
-            "reboot_reason": "",
-            "elapsed": 0.0,
-        })
 
     return {"nodes": nodes_report}
 
@@ -766,47 +899,44 @@ def render_dashboard_borderless(tools_data: dict, keys_data: dict, nodes_data: d
 
     total_upg = 0
     reboot_pending_nodes = []
-    for n in nodes_data.get("nodes", []):
-        h = n["hostname"]
-        h_display = truncate_cjk(h, 10)
-        os_name = truncate_cjk(n["os"], 18)
-        mgr = truncate_cjk(n.get("package_manager", "pkg"), 10)
-        status = n.get("status", "ONLINE")
-        cnt = n.get("upg_count", 0)
-        reboot_req = n.get("reboot_required", False)
+    all_nodes = nodes_data.get("nodes", [])
+    rendered_groups = 0
+    for grp_key, grp_label in _node_group_defs():
+        grp_nodes = [n for n in all_nodes if n.get("group", "server") == grp_key]
+        if not grp_nodes:
+            continue
+        if rendered_groups > 0:
+            print(f"  \033[2m{'┄' * 84}\033[0m")
+        print(f"  \033[1;36m▸ {grp_label}\033[0m")
+        rendered_groups += 1
+        for n in grp_nodes:
+            h = n["hostname"]
+            h_display = truncate_cjk(h, 10)
+            os_name = truncate_cjk(n["os"], 18)
+            mgr = truncate_cjk(n.get("package_manager", "generic"), 10)
+            status = n.get("status", "ONLINE")
+            cnt = n.get("upg_count", 0)
+            reboot_req = n.get("reboot_required", False)
 
-        if reboot_req:
-            reboot_pending_nodes.append(h)
-            rb_badge = f"\033[1;33m{t('status.badge_reboot', '▲ 需重開機')}\033[0m"
-        elif status == "ONLINE":
-            rb_badge = f"\033[32m{t('status.badge_normal', '● 正常')}\033[0m"
-        else:
-            rb_badge = "-"
+            if reboot_req:
+                reboot_pending_nodes.append(h)
+                rb_badge = f"\033[1;33m{t('status.badge_reboot', '▲ 需重開機')}\033[0m"
+            elif status == "ONLINE":
+                rb_badge = f"\033[32m{t('status.badge_normal', '● 正常')}\033[0m"
+            else:
+                rb_badge = "-"
 
-        if status != "ONLINE":
-            stat_badge = f"\033[31m{t('status.badge_offline', '✖ 連線逾時')}\033[0m"
-            sample_str = t("status.host_offline", "主機離線")
-        elif cnt > 0:
-            total_upg += cnt
-            stat_badge = f"\033[33m{t('status.badge_pending_updates', '▲ {count} 待更新', count=cnt)}\033[0m"
-            sample_str = ", ".join(n.get("upg_samples", []))
-        else:
-            stat_badge = f"\033[32m{t('status.badge_up_to_date', '● 最新 (0 待更)')}\033[0m"
-            sample_str = "-"
-
-        sample_str = truncate_cjk(sample_str, 16)
-        r3_cols = [
-            pad_cjk(h_display, 10),
-            pad_cjk(os_name, 18),
-            pad_cjk(mgr, 10),
-            pad_cjk(stat_badge, 16),
-            pad_cjk(rb_badge, 11),
-            pad_cjk(sample_str, 16)
-        ]
-        print(f"  {' '.join(r3_cols)}")
-
-    print(f"\033[2;32m{'─' * 86}\033[0m")
-    if reboot_pending_nodes:
+            if status == "PENDING":
+                stat_badge = "\033[36m⏳ 讀取套件中...\033[0m"
+                sample_str = "主機在線 (探測中)"
+                rb_badge = "\033[2m...\033[0m"
+            elif status != "ONLINE":
+                if n.get("error_type") == "SSH_AUTH_FAIL":
+                    stat_badge = f"\033[31m{t('status.badge_auth_fail', '✖ 認證失敗')}\033[0m"
+                    sample_str = t("status.host_auth_fail", "金鑰拒絕")
+                else:
+                    stat_badge = f"\033[31m{t('status.badge_offline', '✖ 連線逾時')}\033[0m"
+                    sample_str = t("status.host_offline", "主機離線")
         print(f"\n\033[1;33m{t('status.warn_reboot', '🔄 重開警示: 發現 {count} 台節點核心/關鍵模組已更新但尚未重啟 ({nodes})！請安排維護時間重啟。', count=len(reboot_pending_nodes), nodes=', '.join(reboot_pending_nodes))}\033[0m")
     if total_upg > 0:
         print(f"\033[33m{t('status.warn_updates', '📢 更新警示: 叢集共有 {count} 個套件待升級！執行 `lab-upgrade` 啟動維護升級。', count=total_upg)}\033[0m")
@@ -926,47 +1056,44 @@ def render_dashboard(tools_data: dict, keys_data: dict, nodes_data: dict, audit_
 
     total_upg = 0
     reboot_pending_nodes = []
-    for n in nodes_data.get("nodes", []):
-        h = n["hostname"]
-        h_display = truncate_cjk(h, 10)
-        os_name = truncate_cjk(n["os"], 18)
-        mgr = truncate_cjk(n.get("package_manager", "pkg"), 10)
-        status = n.get("status", "ONLINE")
-        cnt = n.get("upg_count", 0)
-        reboot_req = n.get("reboot_required", False)
+    all_nodes = nodes_data.get("nodes", [])
+    rendered_groups = 0
+    for grp_key, grp_label in _node_group_defs():
+        grp_nodes = [n for n in all_nodes if n.get("group", "server") == grp_key]
+        if not grp_nodes:
+            continue
+        if rendered_groups > 0:
+            print(card_div(c3_col))
+        print(card_row(f"\033[1;36m▸ {grp_label}\033[0m", c3_col))
+        rendered_groups += 1
+        for n in grp_nodes:
+            h = n["hostname"]
+            h_display = truncate_cjk(h, 10)
+            os_name = truncate_cjk(n["os"], 18)
+            mgr = truncate_cjk(n.get("package_manager", "generic"), 10)
+            status = n.get("status", "ONLINE")
+            cnt = n.get("upg_count", 0)
+            reboot_req = n.get("reboot_required", False)
 
-        if reboot_req:
-            reboot_pending_nodes.append(h)
-            rb_badge = f"\033[1;33m{t('status.badge_reboot', '▲ 需重開機')}\033[0m"
-        elif status == "ONLINE":
-            rb_badge = f"\033[32m{t('status.badge_normal', '● 正常')}\033[0m"
-        else:
-            rb_badge = "-"
+            if reboot_req:
+                reboot_pending_nodes.append(h)
+                rb_badge = f"\033[1;33m{t('status.badge_reboot', '▲ 需重開機')}\033[0m"
+            elif status == "ONLINE":
+                rb_badge = f"\033[32m{t('status.badge_normal', '● 正常')}\033[0m"
+            else:
+                rb_badge = "-"
 
-        if status != "ONLINE":
-            stat_badge = f"\033[31m{t('status.badge_offline', '✖ 連線逾時')}\033[0m"
-            sample_str = t("status.host_offline", "主機離線")
-        elif cnt > 0:
-            total_upg += cnt
-            stat_badge = f"\033[33m{t('status.badge_pending_updates', '▲ {count} 待更新', count=cnt)}\033[0m"
-            sample_str = ", ".join(n.get("upg_samples", []))
-        else:
-            stat_badge = f"\033[32m{t('status.badge_up_to_date', '● 最新 (0 待更)')}\033[0m"
-            sample_str = "-"
-
-        sample_str = truncate_cjk(sample_str, 16)
-
-        r1 = pad_cjk(h_display, 10)
-        r2 = pad_cjk(os_name, 18)
-        r3 = pad_cjk(mgr, 10)
-        r4 = pad_cjk(stat_badge, 16)
-        r5 = pad_cjk(rb_badge, 11)
-        r6 = pad_cjk(sample_str, 16)
-        print(card_row(f"{r1} {r2} {r3} {r4} {r5} {r6}", c3_col))
-
-    print(card_bot(c3_col))
-
-    if reboot_pending_nodes:
+            if status == "PENDING":
+                stat_badge = "\033[36m⏳ 讀取套件中...\033[0m"
+                sample_str = "主機在線 (探測中)"
+                rb_badge = "\033[2m...\033[0m"
+            elif status != "ONLINE":
+                if n.get("error_type") == "SSH_AUTH_FAIL":
+                    stat_badge = f"\033[31m{t('status.badge_auth_fail', '✖ 認證失敗')}\033[0m"
+                    sample_str = t("status.host_auth_fail", "金鑰拒絕")
+                else:
+                    stat_badge = f"\033[31m{t('status.badge_offline', '✖ 連線逾時')}\033[0m"
+                    sample_str = t("status.host_offline", "主機離線")
         print(f"\n\033[1;33m{t('status.warn_reboot', '🔄 重開警示: 發現 {count} 台節點核心/關鍵模組已更新但尚未重啟 ({nodes})！請安排維護時間重啟。', count=len(reboot_pending_nodes), nodes=', '.join(reboot_pending_nodes))}\033[0m")
 
     if total_upg > 0:
@@ -1080,21 +1207,133 @@ def main():
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return
 
-    tools_data = check_tools_health(quick=args.quick)
-    keys_data = check_ssh_keys_alignment(quick=args.quick)
-    ssot_keys = load_ssot_secrets_keys()
+    use_live_tty = (
+        sys.stdout.isatty()
+        and not args.json
+        and not args.quick
+        and not args.keys_only
+        and not args.audit_keys
+        and not args.nodes_only
+        and not args.debug
+    )
+
+    prev_lines = [0]
+    render_lock = None
+    _render_frame = None
+
+    if use_live_tty:
+        import io
+        import shutil
+        import threading
+        from contextlib import redirect_stdout
+
+        render_lock = threading.Lock()
+
+        def _render_frame(t_data, k_data, n_data, a_data, elapsed_val: float, g_data):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                render_dashboard(t_data, k_data, n_data, a_data, elapsed_val, borderless=not args.box, git_data=g_data)
+            frame = buf.getvalue()
+            line_cnt = frame.count("\n")
+            term_rows = shutil.get_terminal_size((120, 40)).lines
+            if prev_lines[0] > 0:
+                if prev_lines[0] < term_rows:
+                    sys.stdout.write(f"\033[{prev_lines[0]}A\r\033[J")
+                else:
+                    return
+            sys.stdout.write(frame)
+            sys.stdout.flush()
+            prev_lines[0] = line_cnt
+
+        # 1. 按下 Enter 後立即繪製儀表板骨架 (< 0.05s)，不等待遠端 API / Runner
+        init_tools = check_tools_health(quick=True)
+        init_keys = check_ssh_keys_alignment(quick=True)
+        init_nodes = {"nodes": [{"hostname": "載入中...", "os": "正在同步節點清冊", "package_manager": "-", "group": "server", "status": "PENDING", "upg_count": 0, "upg_samples": [], "reboot_required": False}]}
+        init_audit = {"records": [], "summary": {"total_nodes": 0, "total_keys": 0, "authorized_count": 0, "residual_count": 0, "rogue_count": 0, "has_rogue_keys": False}}
+        _render_frame(init_tools, init_keys, init_nodes, init_audit, 0.0, {"repos": [], "issues": []})
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_tools = pool.submit(check_tools_health, quick=args.quick)
+        f_keys = pool.submit(check_ssh_keys_alignment, quick=args.quick)
+        f_ssot = pool.submit(load_ssot_secrets_keys)
+        f_targets = None if args.keys_only else pool.submit(get_live_cluster_targets)
+
+        tools_data = f_tools.result()
+        keys_data = f_keys.result()
+        ssot_keys = f_ssot.result()
+        targets = f_targets.result() if f_targets else []
 
     probe_elapsed = 0.0
-    if args.quick:
-        if CLUSTER_TARGETS:
-            local_target = next((t for t in CLUSTER_TARGETS if t.get("is_local")), CLUSTER_TARGETS[0])
+    if args.keys_only:
+        live_nodes_map = {}
+    elif args.quick:
+        if targets:
+            local_target = next((t for t in targets if t.get("is_local")), targets[0])
             local_res = probe_single_node(local_target, debug=args.debug)
             live_nodes_map = {local_target["name"]: local_res}
         else:
             live_nodes_map = {}
     else:
-        live_nodes_map, probe_elapsed = probe_all_cluster_nodes(debug=args.debug)
+        if use_live_tty:
+            alive_map = fast_tcp_alive_check(targets)
+            live_nodes_map = {}
+            for t_item in targets:
+                t_name = t_item["name"]
+                is_up = alive_map.get(t_name, False)
+                live_nodes_map[t_name] = {
+                    "hostname": t_name,
+                    "os": t_item.get("os", "Linux"),
+                    "package_manager": t_item.get("mgr", "generic"),
+                    "status": "PENDING" if is_up else "OFFLINE",
+                    "keys": [],
+                    "upg_count": 0,
+                    "upg_samples": [],
+                    "reboot_required": False,
+                    "reboot_reason": "",
+                    "git_repos": [],
+                    "elapsed": 0.0,
+                    "debug_info": {},
+                }
 
+            def _refresh_now(elapsed_val: float):
+                reconcile_keys_with_live_authorized_keys(keys_data, live_nodes_map)
+                n_data = check_nodes_and_packages(live_nodes_map)
+                a_data = audit_node_authorized_keys(ssot_keys, live_nodes_map)
+                g_data = collect_git_watch_summary(live_nodes_map)
+                _render_frame(tools_data, keys_data, n_data, a_data, elapsed_val, g_data)
+
+            # 2. 立即更新各節點 TCP 連線狀況
+            _refresh_now(0.0)
+
+            def _on_done(res_item: dict):
+                with render_lock:
+                    live_nodes_map[res_item["hostname"]] = res_item
+                    _refresh_now(0.0)
+
+            # 3. 並行探測並在每台完成時即時刷新 pkg 狀態
+            live_nodes_map, probe_elapsed = probe_all_cluster_nodes(debug=args.debug, on_node_done=_on_done)
+            with render_lock:
+                import shutil
+                term_rows = shutil.get_terminal_size((120, 40)).lines
+                if prev_lines[0] > 0 and prev_lines[0] < term_rows:
+                    sys.stdout.write(f"\033[{prev_lines[0]}A\r\033[J")
+                elif prev_lines[0] >= term_rows:
+                    sys.stdout.write("\n")
+                sys.stdout.flush()
+                reconcile_keys_with_live_authorized_keys(keys_data, live_nodes_map)
+                n_data = check_nodes_and_packages(live_nodes_map)
+                a_data = audit_node_authorized_keys(ssot_keys, live_nodes_map)
+                g_data = collect_git_watch_summary(live_nodes_map)
+                render_dashboard(tools_data, keys_data, n_data, a_data, probe_elapsed, borderless=not args.box, git_data=g_data)
+            return
+        else:
+            if not args.json:
+                print(f"\033[36m[INFO]\033[0m 正在並行探測 {len(targets)} 台節點活體狀態...", flush=True)
+            live_nodes_map, probe_elapsed = probe_all_cluster_nodes(debug=args.debug)
+
+    reconcile_keys_with_live_authorized_keys(keys_data, live_nodes_map)
     nodes_data = check_nodes_and_packages(live_nodes_map)
     audit_data = audit_node_authorized_keys(ssot_keys, live_nodes_map)
     git_data = collect_git_watch_summary(live_nodes_map)

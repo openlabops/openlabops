@@ -10,6 +10,7 @@ import sys
 import socket
 import platform
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 LIB_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 if LIB_DIR not in sys.path:
@@ -53,6 +54,18 @@ def rotate_storage_keys(target_nodes: str = "dev") -> bool:
 rotate_openlab_keys = rotate_storage_keys
 
 
+def rotate_kvm_keys(target_nodes: str = "dev") -> bool:
+    if get_cluster_prefix() == "openlab":
+        ui_info("OpenLabOps 環境不支援 Virtualization 宿主機金鑰輪換。")
+        return True
+    target_desc = f" (同步私鑰至工作端點: {target_nodes})" if target_nodes else ""
+    ui_info(f"正在向 Gitea Actions 派發 Virtualization 宿主機金鑰輪換工作流{target_desc}...")
+    return gitea_dispatch("rotate-kvm-keys.yml", {
+        "ref": "main",
+        "inputs": {"target_nodes": target_nodes}
+    })
+
+
 def rotate_git_keys(target_nodes: str = "all:!appliances") -> bool:
     target_desc = f" (同步私鑰至工作端點: {target_nodes})" if target_nodes else ""
     ui_info(f"正在向 Gitea Actions 派發 Git 平台認證金鑰輪換工作流{target_desc}...")
@@ -63,39 +76,49 @@ def rotate_git_keys(target_nodes: str = "all:!appliances") -> bool:
 
 
 def rotate_all_server_keys(target_nodes: str = "dev") -> bool:
-    """一鍵依序輪換所有伺服器 SSH 金鑰"""
-    is_openlab = get_cluster_prefix() == "openlab"
-    flow_desc = "Ansible ➔ Git" if is_openlab else "Ansible ➔ Storage ➔ Git"
-    ui_header(f"🚀 [一鍵全自動] 依序輪換全網所有伺服器 SSH 金鑰 ({flow_desc})")
+    """一鍵平行輪換所有伺服器 SSH 金鑰（各自獨立、互不阻塞）"""
+    is_openlab_env = get_cluster_prefix() == "openlab"
+    flow_desc = "Ansible ∥ Git" if is_openlab_env else "Ansible ∥ Storage(OpenLabOps) ∥ Virtualization ∥ Git"
+    ui_header(f"🚀 [一鍵平行] 同時輪換全網 SSH 金鑰 ({flow_desc})")
     ui_kv("受控伺服器範圍", "全網已納管伺服器 (All Managed Fleet Servers)")
     ui_kv("新私鑰發布端點", f"管理控制台與開發群組 ({target_nodes})")
     ui_divider()
 
-    ui_info("👉 階段 1/3: 派發 Ansible SSH 自動化金鑰輪換...")
-    if not rotate_ansible_keys(target_nodes):
-        ui_warn("Ansible 金鑰輪換失敗或中斷，停止後續流程。")
-        return False
-    ui_success("✅ 階段 1/3 完成！")
-
-    if not is_openlab:
-        ui_divider()
-        ui_info("👉 階段 2/3: 派發 儲存與設備 (Storage & Virtualization) SSH 金鑰輪換...")
-        if not rotate_storage_keys(target_nodes):
-            ui_warn("儲存與設備金鑰輪換失敗或中斷，停止後續流程。")
-            return False
-        ui_success("✅ 階段 2/3 完成！")
-
-    ui_divider()
-    step_num = "2/2" if is_openlab else "3/3"
-    ui_info(f"👉 階段 {step_num}: 派發 Git 平台認證 SSH 金鑰輪換...")
     git_targets = "all:!appliances" if target_nodes == "dev" else target_nodes
-    if not rotate_git_keys(git_targets):
-        ui_warn("Git 金鑰輪換失敗或中斷。")
-        return False
-    ui_success(f"✅ 階段 {step_num} 完成！")
+    jobs = [
+        ("Ansible (ansible.key)", lambda: rotate_ansible_keys(target_nodes)),
+        ("Git (git.key)", lambda: rotate_git_keys(git_targets)),
+    ]
+    if not is_openlab_env:
+        jobs.insert(1, ("Storage/Servers (id_user.key)", lambda: rotate_storage_keys(target_nodes)))
+        jobs.insert(2, ("Virtualization Hypervisor (ansible.key)", lambda: rotate_kvm_keys(target_nodes)))
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=len(jobs)) as executor:
+        future_map = {executor.submit(fn): label for label, fn in jobs}
+        for future in as_completed(future_map):
+            label = future_map[future]
+            try:
+                results[label] = bool(future.result())
+            except Exception as exc:
+                ui_error(f"{label} 派發例外: {exc}")
+                results[label] = False
+
     ui_divider()
-    ui_success("🎉 全網所有伺服器與 Git 金鑰全套輪換完成！")
-    return True
+    all_ok = True
+    for label, _ in jobs:
+        ok = results.get(label, False)
+        if ok:
+            ui_success(f"✅ {label}: 輪換成功")
+        else:
+            ui_warn(f"❌ {label}: 輪換失敗或中斷（不影響其他金鑰）")
+            all_ok = False
+    ui_divider()
+    if all_ok:
+        ui_success("🎉 全網所有伺服器與 Git 金鑰平行輪換全數完成！")
+    else:
+        ui_warn("⚠️ 部分金鑰輪換失敗，其餘獨立流水線已正常完成。")
+    return all_ok
 
 
 def interactive_menu():
@@ -108,9 +131,10 @@ def interactive_menu():
         ui_divider()
 
         is_openlab = get_cluster_prefix() == "openlab"
-        opt_all = "🚀 [一鍵全自動] 依序輪換所有伺服器 SSH 金鑰 (Ansible ➔ Git)" if is_openlab else "🚀 [一鍵全自動] 依序輪換所有伺服器 SSH 金鑰 (Ansible ➔ Storage ➔ Git)"
+        opt_all = "🚀 [一鍵平行] 同時輪換所有伺服器 SSH 金鑰 (Ansible ∥ Git)" if is_openlab else "🚀 [一鍵平行] 同時輪換所有伺服器 SSH 金鑰 (Ansible ∥ Storage ∥ Virtualization ∥ Git)"
         opt_ansible = "🔑 派發 Ansible SSH 自動化金鑰輪換 (rotate-ansible-keys.yml)"
-        opt_storage = "🔑 派發 儲存與設備專用金鑰輪換 (rotate-storage-keys.yml)"
+        opt_storage = "🔑 派發 儲存與伺服器主金鑰輪換 (rotate-storage-keys.yml)"
+        opt_kvm = "🔑 派發 Virtualization 宿主機專用金鑰輪換 (rotate-kvm-keys.yml)"
         opt_git = "🔑 派發 Git 平台認證金鑰輪換 (rotate-git-keys.yml)"
         opt_host = "💻 本地生成當前端點 SSH 金鑰對並部署至伺服器 (支援 WSL 自動辨識)"
         opt_revoke = "🚫 派發清除特定端點公鑰 (revoke-host-key.yml)"
@@ -121,21 +145,24 @@ def interactive_menu():
 
         options = [opt_all, opt_ansible]
         if not is_openlab:
-            options.append(opt_storage)
+            options.extend([opt_storage, opt_kvm])
         options.extend([opt_git, opt_host, opt_revoke, opt_clean_auth, opt_sync_keys, opt_sync_cfg, opt_exit])
 
         choice_idx, selected_val = ui_select("請選取 SSH 維運項目:", options)
 
         if selected_val == opt_all:
-            confirm_msg = "確定要依序輪換全網 Ansible 與 Git 金鑰？ (私鑰將自動發布至 dev 群組)" if is_openlab else "確定要依序輪換全網 Ansible、Storage 與 Git 金鑰？ (私鑰將自動發布至 dev 群組)"
+            confirm_msg = "確定要平行輪換全網 Ansible 與 Git 金鑰？ (私鑰將自動發布至 dev 群組)" if is_openlab else "確定要平行輪換全網 Ansible、Storage、Virtualization 與 Git 金鑰？ (私鑰將自動發布至 dev 群組)"
             if ui_confirm(confirm_msg, "y"):
                 rotate_all_server_keys("dev")
         elif selected_val == opt_ansible:
             if ui_confirm("確定要輪換全網 Ansible 金鑰？ (私鑰將自動發布至 dev 群組)", "y"):
                 rotate_ansible_keys("dev")
         elif selected_val == opt_storage:
-            if ui_confirm("確定要輪換 儲存與設備 (Storage & Virtualization) 金鑰？ (私鑰將自動發布至 dev 群組)", "y"):
+            if ui_confirm("確定要輪換 儲存與伺服器 (id_user.key) 金鑰？ (私鑰將自動發布至 dev 群組)", "y"):
                 rotate_storage_keys("dev")
+        elif selected_val == opt_kvm:
+            if ui_confirm("確定要輪換 Virtualization 宿主機 (ansible.key) 金鑰？ (私鑰將自動發布至 dev 群組)", "y"):
+                rotate_kvm_keys("dev")
         elif selected_val == opt_git:
             if ui_confirm("確定要輪換 Git 認證金鑰？ (私鑰將自動發布至所有標準節點)", "y"):
                 rotate_git_keys("all:!appliances")
@@ -171,7 +198,8 @@ def main(args_list=None):
     parser.add_argument("-v", "--version", action="store_true", help=t("common.cli_version", "Show version information"))
     parser.add_argument("-a", "--rotate-all", action="store_true", help=t("ssh.cli_rotate_all", "Rotate all server SSH keys sequentially (Ansible, Storage, Git)"))
     parser.add_argument("--rotate-ansible", "--rotate-lab", action="store_true", help=t("ssh.cli_rotate_ansible", "Dispatch Ansible automation SSH key rotation"))
-    parser.add_argument("--rotate-storage", "--rotate-openlab", action="store_true", help=t("ssh.cli_rotate_storage", "Dispatch Storage & Virtualization SSH key rotation"))
+    parser.add_argument("--rotate-storage", "--rotate-openlab", action="store_true", help=t("ssh.cli_rotate_storage", "Dispatch Storage & Server master SSH key rotation"))
+    parser.add_argument("--rotate-kvm", action="store_true", help=t("ssh.cli_rotate_kvm", "Dispatch Virtualization Hypervisor SSH key rotation"))
     parser.add_argument("--rotate-git", action="store_true", help=t("ssh.cli_rotate_git", "Dispatch Git platform SSH key rotation"))
     parser.add_argument("-t", "--target", type=str, default="control-node", help=t("ssh.cli_target", "Target endpoint for post-rotation key deployment (default: control-node)"))
     parser.add_argument("-g", "--gen-key", nargs="?", const="", help=t("ssh.cli_gen_key", "Generate local endpoint SSH key and deploy to servers (optional hostname)"))
@@ -201,6 +229,10 @@ def main(args_list=None):
 
     if args.rotate_storage:
         rotate_storage_keys(args.target)
+        return
+
+    if args.rotate_kvm:
+        rotate_kvm_keys(args.target)
         return
 
     if args.rotate_git:

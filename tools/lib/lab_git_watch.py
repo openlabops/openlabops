@@ -184,8 +184,16 @@ def inspect_git_repo(
         if st.returncode == 0:
             dirty_lines = [l for l in st.stdout.splitlines() if l.strip()]
             result["dirty_count"] = len(dirty_lines)
-    except Exception:
-        pass
+        else:
+            result["state"] = "PULL_ERR"
+            result["error"] = (st.stderr or st.stdout or "git status failed").strip().splitlines()[0][:120]
+            result["hold_reason"] = f"git status 失敗，基於安全原則暫停自動更新: {result['error']}"
+            return result
+    except Exception as exc:
+        result["state"] = "PULL_ERR"
+        result["error"] = str(exc)[:120]
+        result["hold_reason"] = f"git status 執行異常，暫停自動更新: {result['error']}"
+        return result
 
     try:
         lr = _run_git(str(rp), ["rev-list", "--left-right", "--count", "HEAD...@{u}"], timeout=5)
@@ -271,11 +279,20 @@ def scan_all_repos(
         "repos": items,
     }
     if write_cache:
+        import tempfile
         try:
             cache_file = get_cache_file()
-            tmp_file = cache_file.with_suffix(".tmp")
-            tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            tmp_file.replace(cache_file)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(cache_file.parent),
+                prefix=f".{cache_file.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                tf.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+                tmp_path = Path(tf.name)
+            tmp_path.replace(cache_file)
         except Exception:
             pass
     return payload

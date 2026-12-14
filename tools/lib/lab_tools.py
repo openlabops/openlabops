@@ -50,17 +50,35 @@ def trigger_sync_packages(target_hosts: str = "servers", apply_sync: bool = Fals
 def run_local_connectivity_test() -> bool:
     """在當前控制台直接對全網節點執行原生 SSH / TCP 活體連通性檢測 (100% Python 標準庫 [INV-01])。"""
     from lab_node import get_current_snapshot
+    from core.config import get_cluster_targets
     from concurrent.futures import ThreadPoolExecutor
 
     ui_header("全網節點與服務即時連通性檢測 (Local Native Probe)")
     nodes = get_current_snapshot()
+    if not nodes:
+        # 若本地尚未同步 node 快照，改以動態叢集目標清單 (含遠端拉取之清冊) 作為探測來源
+        targets = get_cluster_targets()
+        nodes = [
+            {
+                "hostname": t_item.get("name", "unknown"),
+                "primary_ip": t_item.get("ip") or "",
+                "ssh_port": t_item.get("port") or 22,
+                "ansible_user": t_item.get("user") or "",
+                "appliance_type": (
+                    "kvm" if t_item.get("is_kvm")
+                    else ("storage" if t_item.get("is_storage") else "none")
+                ),
+            }
+            for t_item in targets
+            if t_item.get("name")
+        ]
     if not nodes:
         ui_warn("目前尚未有任何已納管節點事實。請先執行 `lab-node add <IP>` 納管節點。")
         return True
 
     ui_info(f"正在對 {len(nodes)} 台已納管節點進行並行連通性探測...")
     print("-" * 76)
-    print(f"{'主機名稱':<14} {'主要 IP':<18} {'TCP (22)':<16} {'SSH 免密認證'}")
+    print(f"{'主機名稱':<18} {'目標位址':<22} {'TCP (22)':<14} {'SSH 免密認證'}")
     print("-" * 76)
 
     def _test_single(n):
@@ -71,54 +89,83 @@ def run_local_connectivity_test() -> bool:
         if not target_user:
             target_user = "ansible" if is_openlab() else "lab"
 
+        # 優先透過 ssh -G 解析 ~/.ssh/config 中之實際 HostName / Port
+        resolved_host = ip or hname
+        resolved_port = port
+        try:
+            g_res = subprocess.run(
+                ["ssh", "-G", hname],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2,
+            )
+            if g_res.returncode == 0:
+                for line in g_res.stdout.splitlines():
+                    if line.startswith("hostname "):
+                        val = line.split(" ", 1)[1].strip()
+                        if val:
+                            resolved_host = val
+                    elif line.startswith("port "):
+                        try:
+                            resolved_port = int(line.split(" ", 1)[1].strip())
+                        except ValueError:
+                            pass
+        except Exception:
+            pass
+
         app_type = n.get("appliance_type", "none")
         login_user = target_user
 
         tcp_ok = False
         ssh_ok = False
 
-        if ip:
+        if resolved_host:
             try:
-                s = socket.create_connection((ip, port), timeout=2.0)
+                s = socket.create_connection((resolved_host, resolved_port), timeout=2.0)
                 s.close()
                 tcp_ok = True
             except Exception:
                 tcp_ok = False
 
-        if tcp_ok and ip:
-            cmd = [
+        if tcp_ok and resolved_host:
+            base_opts = [
                 "ssh",
                 "-o", "BatchMode=yes",
                 "-o", "StrictHostKeyChecking=accept-new",
                 "-o", "UserKnownHostsFile=/dev/null",
                 "-o", "ConnectTimeout=3",
-                "-p", str(port),
             ]
-            ssh_dir = Path.home() / ".ssh"
-            key_candidates = [
-                ssh_dir / f"{target_user}.key",
-                ssh_dir / "ansible.key",
-                ssh_dir / "ansible.key",
-                ssh_dir / "id_user.key",
-            ]
-            if app_type == "kvm":
-                key_candidates.insert(0, ssh_dir / "ansible.key")
-            for k in key_candidates:
-                if k.exists():
-                    cmd.extend(["-i", str(k)])
-                    break
-
-            cmd.extend([f"{login_user}@{ip}", "true"])
-            r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # 先嘗試使用 ~/.ssh/config 原生別名連線
+            r = subprocess.run(base_opts + [hname, "true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ssh_ok = (r.returncode == 0)
 
-        return hname, ip, tcp_ok, ssh_ok
+            if not ssh_ok:
+                cmd = base_opts + ["-p", str(resolved_port)]
+                ssh_dir = Path.home() / ".ssh"
+                key_candidates = [
+                    ssh_dir / f"{target_user}.key",
+                    ssh_dir / "ansible.key",
+                    ssh_dir / "ansible.key",
+                    ssh_dir / "id_user.key",
+                ]
+                if app_type == "kvm":
+                    key_candidates.insert(0, ssh_dir / "ansible.key")
+                for k in key_candidates:
+                    if k.exists():
+                        cmd.extend(["-i", str(k)])
+                        break
+                cmd.extend([f"{login_user}@{resolved_host}", "true"])
+                r2 = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                ssh_ok = (r2.returncode == 0)
+
+        return hname, resolved_host, tcp_ok, ssh_ok
 
     with ThreadPoolExecutor(max_workers=min(16, max(len(nodes), 1))) as executor:
         results = list(executor.map(_test_single, nodes))
 
     all_online = True
-    for hname, ip, tcp_ok, ssh_ok in results:
+    for hname, addr, tcp_ok, ssh_ok in results:
         tcp_badge = f"{C_GREEN}● 連通{C_RESET}" if tcp_ok else f"{C_RED}○ 斷線{C_RESET}"
         if ssh_ok:
             ssh_badge = f"{C_GREEN}[✓] 免密登入成功{C_RESET}"
@@ -128,7 +175,7 @@ def run_local_connectivity_test() -> bool:
         else:
             ssh_badge = f"{C_RED}[✗] 主機無回應{C_RESET}"
             all_online = False
-        print(f"{hname:<14} {ip:<18} {tcp_badge:<22} {ssh_badge}")
+        print(f"{hname:<18} {addr:<22} {tcp_badge:<22} {ssh_badge}")
 
     print("-" * 76)
     if all_online:
@@ -152,10 +199,12 @@ def trigger_connectivity_test(fallback_local: bool = True) -> bool:
 
 
 def main():
-    # 支援子套件命令列轉發
-    if len(sys.argv) > 1:
-        cmd = sys.argv[1].lower()
-        sub_args = sys.argv[2:]
+    # 支援子套件命令列轉發 (先剝離 --plain/--no-tui 等模式旗標以支援組合指令)
+    plain_flags = {"--plain", "--no-tui", "--batch", "-b", "--non-interactive"}
+    argv_filtered = [a for a in sys.argv[1:] if a not in plain_flags]
+    if argv_filtered:
+        cmd = argv_filtered[0].lower()
+        sub_args = argv_filtered[1:]
 
         if cmd in ("status", "lab-status"):
             from lab_status import main as status_main
@@ -228,7 +277,15 @@ def main():
 
         if cmd in ("update-tools", "sync-tools", "self-update"):
             from sync_ops_tools import update_tools_from_gitea
-            update_tools_from_gitea()
+            force = "--force" in sub_args or "-f" in sub_args
+            check_only = "--check" in sub_args or "-c" in sub_args
+            update_tools_from_gitea(force=force, check_only=check_only)
+            return
+
+        if cmd in ("sync-repos", "sync-federation"):
+            from sync_ops_tools import sync_federation_repos
+            dry_run = "--dry-run" in sub_args or "--diff" in sub_args or "-n" in sub_args
+            sync_federation_repos(dry_run=dry_run)
             return
 
         if cmd in ("inspect-run", "run-error", "log"):
@@ -275,7 +332,8 @@ def main():
   sync-keys            同步本機受控 SSH 管理私鑰與公鑰
   inspect-run <ID>     查詢 Gitea Actions 指定 Run 之錯誤診斷與日誌
   revoke <hostname>    全網清除指定端點之 SSH 公鑰
-  update-tools         自 Gitea 伺服器同步並升級本地工具鏈
+  update-tools         自 Gitea 伺服器同步並升級本地工具鏈 (支援 --force / --check)
+  sync-repos           自母體倉庫遠端比對並同步更新 operations / workflows 倉庫 (支援 --dry-run)
 
 常用選項:
   --plain, --no-tui    強制使用傳統純文字序列式互動選單 (適用於指令稿、Agent 或不支援 Curses 之終端)
@@ -286,11 +344,7 @@ def main():
 """)
             return
 
-        if cmd in ("--plain", "--no-tui", "--batch", "-b", "--non-interactive"):
-            linear_interactive_menu()
-            return
-
-        ui_error(f"Unknown command or option: {sys.argv[1]} (Run `lab-tools --help` for usage)")
+        ui_error(f"Unknown command or option: {cmd} (Run `lab-tools --help` for usage)")
         sys.exit(2)
 
     # 若未提供參數，檢查是否支援現代化 Curses TUI
@@ -575,7 +629,7 @@ def linear_interactive_menu():
             t("tools.ssh_mode_opt2", "🔑 進入 lab-ssh 獨立控制台 (單項金鑰輪換、端點金鑰生成/撤銷、金鑰同步)")
         ])
         if s_idx == 1:
-            if ui_confirm(t("tools.ssh_confirm", "確定要依序輪換全網伺服器金鑰並同步至 dev 群組？"), "y"):
+            if ui_confirm(t("tools.ssh_confirm", "確定要依序輪換全網伺服器金鑰並同步至 {target} 群組？", target="dev"), "y"):
                 from lab_ssh import rotate_all_server_keys
                 rotate_all_server_keys(target_nodes="dev")
         elif s_idx == 2:

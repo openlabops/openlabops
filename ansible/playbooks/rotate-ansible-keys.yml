@@ -13,7 +13,7 @@
   tags:
     - add_new_key
   vars:
-    ansible_key_filename: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else ('ansible.pub' if ansible_user != 'lab' else 'lab.pub') }}"
+    ansible_key_filename: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else ('ansible.pub' if ansible_user != 'lab' else 'ansible.pub') }}"
     new_pub_key_path: "{{ custom_pub_key_path | default('/tmp/ssh_rotation/' + ansible_key_filename) }}"
     ansible_ssh_private_key_file: "{{ bootstrap_key | default(current_priv_key_path | default(lookup('env', 'HOME') + '/.ssh/' + (ansible_key_filename | regex_replace('\\.pub$', '.key')))) }}"
   tasks:
@@ -25,7 +25,7 @@
 
     - name: 將新 SSH 公鑰部署至 authorized_keys (含子網白名單限制)
       ansible.posix.authorized_key:
-        user: "{{ ansible_user | default('lab') }}"
+        user: "{{ ansible_user | default('ansible') }}"
         state: present
         key: "{{ new_pub_key_b64.content | b64decode | trim }}"
         key_options: "{{ ansible_key_options | default('from=\"192.168.1.0/24\"') }}"
@@ -59,7 +59,7 @@
   tasks:
     - name: 從 authorized_keys 移除舊 SSH 公鑰
       ansible.posix.authorized_key:
-        user: "{{ ansible_user | default('lab') }}"
+        user: "{{ ansible_user | default('ansible') }}"
         state: absent
         key: "{{ old_pub_key }}"
       when: old_pub_key is defined and old_pub_key | length > 0

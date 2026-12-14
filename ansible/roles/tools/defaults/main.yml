@@ -28,12 +28,15 @@ cli_symlinks:
   - { src: "bin/lab-info", dest: "lab-info" }
   - { src: "bin/lab-backup", dest: "lab-backup" }
   - { src: "bin/lab-config", dest: "lab-config" }
+  - { src: "bin/lab-boot-sync", dest: "lab-boot-sync" }
+  - { src: "bin/lab-git-watch", dest: "lab-git-watch" }
   - { src: "bin/lab-man", dest: "lab-man" }
   - { src: "bin/sync-ops-tools", dest: "sync-ops-tools" }
   - { src: "bin/sync-ssh-config", dest: "sync-ssh-config" }
   - { src: "bin/sync-ssh-keys", dest: "sync-ssh-keys" }
   - { src: "bin/generate-host-ssh-key", dest: "generate-host-ssh-key" }
   - { src: "bin/revoke-host-ssh-key", dest: "revoke-host-ssh-key" }
+  - { src: "bin/clean-authorized-keys", dest: "clean-authorized-keys" }
   - { src: "bin/render-node-doc", dest: "render-node-doc" }
 
 legacy_cleanup:

@@ -25,7 +25,6 @@
         mode: '0755'
       delegate_to: localhost
       become: false
-      run_once: true
 
     - name: Fetch configured targets to configs repository
       ansible.builtin.fetch:
@@ -33,6 +32,7 @@
         dest: "{{ configs_repo_dir }}/{{ inventory_hostname }}/{{ item.dest }}"
         flat: yes
       loop: "{{ file_sync_list }}"
+      ignore_errors: true
       when:
         - item.src is defined and item.src | length > 0
         - item.dest is defined and item.dest | length > 0

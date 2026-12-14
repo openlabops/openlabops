@@ -97,12 +97,12 @@
       register: prompt_sync_response
       when:
         - diff_info.has_drift
-        - not (auto_sync | default(false) | bool)
+        - not (auto_sync | default(apply_sync | default(false)) | bool)
 
     - name: 判斷是否執行 IaC 同步
       ansible.builtin.set_fact:
         should_sync_iac: >-
-          {{ (auto_sync | default(false) | bool) or
+          {{ (auto_sync | default(apply_sync | default(false)) | bool) or
              ((prompt_sync_response.user_input | default('')) | lower in ['yes', 'y']) }}
       when: diff_info.has_drift
 

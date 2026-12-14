@@ -11,7 +11,7 @@
 
   vars:
     target_account: "{{ admin_user | default('labadmin') }}"
-    automation_account: "{{ ansible_user | default('lab') }}"
+    automation_account: "{{ ansible_user | default('ansible') }}"
     admin_2fa_state: "{{ lab_2fa_state | default('present') }}"
     sshd_config_path: /etc/ssh/sshd_config
     sshd_bin: /usr/sbin/sshd

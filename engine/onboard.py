@@ -392,7 +392,7 @@ def get_default_homelab_subnets():
     """
     從 conf/openlab.manifest.yml 或 conf/openlab.manifest.yml 解析內部網段作為 Ansible 帳號的預設來源限制。
     依據 [INV-05] 規範：
-    - OpenLabOps: 預設對齊 service_lan (192.168.1.0/24) 與 wg_lan (192.168.1.0/24)。
+    - OpenLabOps: 預設對齊 service_lan (192.168.1.0/24) 與 wg_lan (10.150.0.0/24)。
     - OpenLabOps: 預設對齊 flat_lan / service_lan (192.168.1.0/24)。
     """
     manifest_file = OPS_DIR / "conf" / "openlab.manifest.yml"
@@ -843,7 +843,7 @@ def revoke_remote_management_key(host, target_user="lab", timeout=8):
     for cand in [
         Path.home() / ".ssh" / f"{target_user}.pub",
         Path.home() / ".ssh" / f"{target_user}.key.pub",
-        Path.home() / ".ssh" / "lab.pub",
+        Path.home() / ".ssh" / "ansible.pub",
         Path.home() / ".ssh" / "ansible.key.pub",
         Path.home() / ".ssh" / "ansible.pub",
         Path.home() / ".ssh" / "ansible.key.pub",

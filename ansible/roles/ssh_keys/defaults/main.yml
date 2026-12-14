@@ -18,16 +18,16 @@ control_configs_candidates:
   - "{{ lookup('env', 'HOME') }}/openlab-configs"
 
 # 叢集帳號與金鑰名稱 (繼承 group_vars/all.yml 或外部注入)
-ssh_keys_automation_user: "{{ ansible_user | default('lab') }}"
+ssh_keys_automation_user: "{{ ansible_user | default('ansible') }}"
 ssh_keys_admin_user: "{{ admin_user | default('labadmin') }}"
 ssh_keys_admin_key_name: "{{ admin_key_name | default('openlab') }}"
-ssh_keys_automation_key_name: "{{ automation_key_name | default('lab') }}"
+ssh_keys_automation_key_name: "{{ automation_key_name | default('ansible') }}"
 
 # 網段存取選項 (嚴格對齊 pf.conf 與 group_vars/all.yml)
-ssh_keys_automation_options: "{{ ansible_key_options | default('from=\"192.168.1.0/24\"') }}"
-ssh_keys_admin_options: "{{ user_key_options | default('from=\"192.168.1.0/24\"') }}"
+ssh_keys_automation_options: "{{ ansible_key_options | default('from=\"10.150.0.0/24\"') }}"
+ssh_keys_admin_options: "{{ user_key_options | default('from=\"192.168.1.0/24,10.150.0.0/24\"') }}"
 ssh_keys_endpoint_options: "{{ endpoint_key_options | default('') }}"
-ssh_keys_endpoint_default_cidrs: 'from="192.168.1.0/24"'
+ssh_keys_endpoint_default_cidrs: 'from="10.150.0.0/24,192.168.1.0/24,192.168.2.0/24"'
 
 # 目標節點管理端金鑰庫 (Client Identity Files)
 ssh_keys_managed_client_keys:

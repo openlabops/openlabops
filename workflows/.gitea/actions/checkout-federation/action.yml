@@ -62,6 +62,7 @@ runs:
           if [ -d "$TARGET_PATH/.git" ]; then
             echo "  [•] Repository ${repo} already exists at ${TARGET_PATH}, fetching updates..."
             git -C "$TARGET_PATH" fetch --depth "$DEPTH" origin
+            git -C "$TARGET_PATH" reset --hard FETCH_HEAD >/dev/null 2>&1 || true
           else
             echo "  [•] Cloning ${repo} into ${TARGET_PATH} (depth: ${DEPTH})..."
             rm -rf "$TARGET_PATH"

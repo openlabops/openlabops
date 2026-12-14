@@ -56,13 +56,13 @@ sequenceDiagram
    - 全網萬能最高權限管理金鑰 (Universal Master Admin Key，Ed25519)。
    - 部署於標準伺服器群 (`servers`) 的 `labadmin` 使用者帳號。
    - 部署於底層儲存設備 (`appliances`: 儲存主機 `storage1`, `storage2`) 的 `root` 帳號。
-   - 來源 IP 限制嚴格鎖定於內部網管網段 `from="192.168.1.0/24"`。
+   - 來源 IP 限制嚴格鎖定於內部網管網段 `from="192.168.1.0/24,192.168.2.0/24"`。
 4. **Virtualization 宿主機獨立專用管理金鑰 (`ansible.key`)**：
    - Generic Linux 專用最高權限管理金鑰 (ECDSA 384 位元 `ecdsa-sha2-nistp384`)。
    - **獨立架構緣由**：Generic Linux 核心嚴格遵循 FIPS 企業密碼學規範，SSH 服務預設僅接受 ECDSA/RSA，拒絕 Ed25519 認證。因此為 Virtualization 獨立建立專用金鑰對。
    - **輪替體系統一**：其金鑰產生、部署、驗證與輪替完全納入 `rotate-openlab-keys.yml` 輪替工作流同週期管理，不需手動或額外流程。
    - 僅部署於 Virtualization 宿主機 (`virt-node1`，`192.168.1.250`) 的 `root` 帳號 (`/etc/ssh/keys-root/authorized_keys`)。
-   - 來源 IP 限制嚴格鎖定於內部網管網段 `from="192.168.1.0/24"`。
+   - 來源 IP 限制嚴格鎖定於內部網管網段 `from="192.168.1.0/24,192.168.2.0/24"`。
 5. **外部端點公鑰 (`$hostname.pub`)**：
    - 由 `deploy-endpoint-key.yml` (或 `deploy-host-key.yml`) 部署至全網伺服器之使用者帳號；由 `revoke-host-key.yml` 執行定點清除吊銷。
    - 絕對禁止部署至任何 `appliances` 底層設備 (Storage 與 Virtualization)。

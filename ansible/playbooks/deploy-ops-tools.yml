@@ -5,15 +5,16 @@
 # Neutralized for OpenLabOps / OpenLabOps Operations Engine
 # ==============================================================================
 - name: "在目標節點安裝與更新維運工具鏈 (Deploy Operations Tools)"
-  hosts: "{{ target_hosts | default('servers') }}"
+  hosts: "{{ target_hosts | default('dev,servers') }}"
   gather_facts: true
   gather_subset:
     - '!all'
-    - '!min'
+    - 'min'
     - 'distribution'
   become: true
 
   vars:
+    root_group: "{{ 'wheel' if (ansible_facts['os_family'] | default('')) == 'BSD' else 'root' }}"
     app_prefix: "{{ repo_prefix | default('openlab') }}"
     tools_install_dir: "{{ ops_tools_install_dir | default('/usr/local/bin/' + app_prefix) }}"
     bin_symlink_dir: "/usr/local/bin"
@@ -55,12 +56,14 @@
       - { src: "bin/{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-node", dest: "{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-node" }
       - { src: "bin/{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-upgrade", dest: "{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-upgrade" }
       - { src: "bin/{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-boot-sync", dest: "{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-boot-sync" }
+      - { src: "bin/{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-git-watch", dest: "{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-git-watch" }
       - { src: "bin/{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-man", dest: "{{ 'lab' if ('openlab' in app_prefix) else 'labadmin' }}-man" }
       - { src: "bin/sync-ops-tools", dest: "sync-ops-tools" }
       - { src: "bin/sync-ssh-config", dest: "sync-ssh-config" }
       - { src: "bin/sync-ssh-keys", dest: "sync-ssh-keys" }
       - { src: "bin/generate-host-ssh-key", dest: "generate-host-ssh-key" }
       - { src: "bin/revoke-host-ssh-key", dest: "revoke-host-ssh-key" }
+      - { src: "bin/clean-authorized-keys", dest: "clean-authorized-keys" }
       - { src: "bin/render-node-doc", dest: "render-node-doc" }
 
     legacy_cleanup:
@@ -120,7 +123,7 @@
         path: "{{ tools_install_dir }}"
         state: directory
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0755'
 
     - name: 建立 Token 與私密配置目錄 ({{ token_config_dir }})
@@ -128,15 +131,47 @@
         path: "{{ token_config_dir }}"
         state: directory
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0755'
+
+    - name: 探測控制端是否具備本機 .gitea_token
+      ansible.builtin.stat:
+        path: "{{ token_config_dir }}/.gitea_token"
+      delegate_to: localhost
+      become: false
+      register: local_gitea_token_stat
+      when: (ops_gitea_token | default('')) == ''
+
+    - name: 部署受限 Gitea Token 至目標節點 ({{ token_config_dir }}/.gitea_token)
+      ansible.builtin.copy:
+        content: "{{ ops_gitea_token }}\n"
+        dest: "{{ token_config_dir }}/.gitea_token"
+        owner: "{{ admin_user | default('labadmin') }}"
+        group: "{{ root_group }}"
+        mode: '0600'
+      no_log: true
+      when: (ops_gitea_token | default('')) != ''
+      failed_when: false
+
+    - name: 從控制端同步受限 Gitea Token 至目標節點 ({{ token_config_dir }}/.gitea_token)
+      ansible.builtin.copy:
+        src: "{{ token_config_dir }}/.gitea_token"
+        dest: "{{ token_config_dir }}/.gitea_token"
+        owner: "{{ admin_user | default('labadmin') }}"
+        group: "{{ root_group }}"
+        mode: '0600'
+      no_log: true
+      when:
+        - (ops_gitea_token | default('')) == ''
+        - local_gitea_token_stat.stat.exists | default(false)
+      failed_when: false
 
     - name: 建立全域宣告式組態目錄 ({{ etc_config_dir }})
       ansible.builtin.file:
         path: "{{ etc_config_dir }}"
         state: directory
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0755'
 
     - name: 探測備份組態樣板來源
@@ -156,7 +191,7 @@
         src: "{{ resolved_backup_cfg }}"
         dest: "{{ etc_config_dir }}/backup.yml"
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0664'
         force: no
       when: resolved_backup_cfg != ''
@@ -244,7 +279,7 @@
         path: "{{ tools_install_dir }}/VERSION"
         mode: '0644'
         owner: root
-        group: root
+        group: "{{ root_group }}"
       failed_when: false
 
     - name: 批次確保 bin、lib、engine 與 lang 目錄具備標準執行與讀取權限 (0755)
@@ -252,7 +287,7 @@
         path: "{{ tools_install_dir }}/{{ item }}"
         mode: '0755'
         owner: root
-        group: root
+        group: "{{ root_group }}"
         recurse: yes
       loop:
         - "bin"
@@ -290,7 +325,7 @@
       ansible.builtin.copy:
         dest: /etc/systemd/system/lab-boot-sync.service
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0644'
         content: |
           [Unit]
@@ -327,7 +362,7 @@
       ansible.builtin.copy:
         dest: "/usr/local/etc/{{ app_prefix }}/locale"
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0644'
         content: "{{ target_locale }}\n"
       failed_when: false
@@ -340,7 +375,7 @@
         state: present
         create: yes
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0644'
       loop:
         - { key: 'LAB_LANG' }
@@ -350,7 +385,7 @@
       ansible.builtin.copy:
         dest: "/etc/profile.d/{{ app_prefix }}-lang.sh"
         owner: root
-        group: root
+        group: "{{ root_group }}"
         mode: '0644'
         content: |
           # Auto-generated by OpenLabOps

@@ -249,10 +249,7 @@ action_verify_tools() {
         echo '  • [1/5] 檢查正式維運工具入口 (${CMD_PREFIX}-tools --version)...'
         ${CMD_PREFIX}-tools --version >/dev/null
         echo '  • [2/5] 檢查全節點連通性 (ansible ping)...'
-        AUTH_KEY='lab'
-        if [ ! -f ~/.ssh/ansible.key ] && [ -f ~/.ssh/ansible.key ]; then
-            AUTH_KEY='ansible'
-        fi
+        AUTH_KEY='ansible'
         ansible servers -i ansible/inventory/hosts.yml -m ping -u \"\${AUTH_KEY}\" --private-key ~/.ssh/\"\${AUTH_KEY}\".key >/dev/null
         if grep -q 'appliances:' ansible/inventory/hosts.yml 2>/dev/null; then
             ansible appliances -i ansible/inventory/hosts.yml -m raw -a 'echo pong' -u root --private-key ~/.ssh/\"\${AUTH_KEY}\".key >/dev/null || true
@@ -691,7 +688,7 @@ if [[ "${OPT_AUTO}" == true ]]; then
 fi
 
 if [[ "${OPT_MANUAL}" == true ]]; then
-    local start_banner="$(t_test start_manual_fleet ">>> 啟動手動測試沙箱 (Gitea 模式: {mode}) <<<")"
+    start_banner="$(t_test start_manual_fleet ">>> 啟動手動測試沙箱 (Gitea 模式: {mode}) <<<")"
     echo -e "\n${C_BOLD}${C_GREEN}${start_banner/\{mode\}/$(get_gitea_mode_desc)}${C_RESET}"
     action_up
     if [ "${GITEA_MODE}" != "local" ]; then

@@ -107,9 +107,9 @@ flowchart TD
 分類聚合引擎讀取 `conf/nodes/*.json` 後，依據兩大頂層架構大類將節點自動歸類到 `inventory/hosts.yml`：
 
 1. **`standard`（標準通用作業系統）**：
-   - **`dev`**：常駐開發控制台（`control-node`, `dev-client`），強制 `always_online: true`，唯一允許持有維運私鑰（`ansible.key`, `id_user.key`, `git.key`）之節點。
-   - **`server`**：7/24 常駐服務伺服器（`always_online: true`），僅部署 `authorized_keys` 公鑰。
-   - **`desktop`**：間歇在線之個人工作站/筆電（`always_online: false`），**嚴格禁止設為 `dev`**。
+   - **`dev`**：常駐開發控制台（`control-node`, `dev-client`），強制 `always_online: true`，唯一允許持有自動化與特殊設備管理私鑰（`ansible.key`, `ansible.key`）之節點，同時持有 `id_user.key` 與 `git.key`。
+   - **`server`**：7/24 常駐服務伺服器（`always_online: true`），僅部署 `ansible.pub` 至 `authorized_keys`，配發 `git.key`；屬於內網（`service_lan` / `user_lan`）之標準伺服器另配發 `id_user.key`（嚴格排除 OCI 雲端節點與 `appliances`）。
+   - **`desktop`**：間歇在線之個人工作站/筆電（`always_online: false`），**嚴格禁止設為 `dev`**；持有各自端點私鑰（`$hostname.key`）、`git.key` 及內網授權之 `id_user.key`。
    - **衍生 Inventory 分群屬性**：透過 `os_family`、`distribution` 與 `capabilities` (`has_docker`, `has_python`) 自動衍生出 `[distros:*]` 與 `[capabilities:docker]` 群組。
 2. **`appliance`（封閉韌體與專用設備）**：
    - **`hypervisor`（虛擬化宿主機）**：
@@ -134,7 +134,7 @@ flowchart TD
 * **目的**：決定防火牆白名單（pf tables / iptables）、路由與網段邊界。
 * **分類規則**：
   - 根據探測到的 `subnet_cidr` 自動分組。
-  - 若命中國內或站點定義表（如 `service_lan: 192.168.1.0/24`），優先套用站點群組別名；否則命名為 `subnet_<network_id>`（如 `subnet_192_168_131_0`）。
+  - 若命中國內或站點定義表（如 `service_lan: 192.168.1.0/24`），優先套用站點群組別名；否則命名為 `subnet_<network_id>`（如 `subnet_192_168_1_0`）。
 
 ### 4.3 運行能力群組 (Capability Groups)
 * **目的**：讓後續特定專案的 Playbook 能直接鎖定通用目標。

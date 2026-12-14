@@ -182,7 +182,7 @@ def probe_local(dest_file):
 
 def probe_remote(h, dest_file):
     ip = h["ip"]
-    user = h.get("user") or ("lab" if (Path.home() / ".ssh" / "ansible.key").exists() else "ansible")
+    user = h.get("user") or "ansible"
     key_cand = Path.home() / ".ssh" / f"{user}.key"
     remote_cmd = f"python3 -c {shlex.quote(INLINE_AUDIT_PROBE)} 2>/dev/null"
     cmd = [

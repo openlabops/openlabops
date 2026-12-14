@@ -32,12 +32,20 @@ if LIB_DIR not in sys.path:
 from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error, C_BOLD, C_RESET, C_CYAN, C_GREEN, C_YELLOW, C_RED, C_DIM
 from core.ui_menu import ui_confirm, ui_select
 from core.config import get_path, get_ansible_user, is_openlab, TOOLS_ROOT, _resolve_target_key_path
-from core.live_probe import CLUSTER_TARGETS, probe_all_cluster_nodes, probe_single_node
+from core.live_probe import get_live_cluster_targets, probe_all_cluster_nodes, probe_single_node
 
 ANSIBLE_KEY = os.path.expanduser(_resolve_target_key_path(get_ansible_user()))
 USER_KEY = get_path("ssh_dir", os.path.expanduser("~/.ssh")) + "/id_user.key"
 _UPGRADE_LOG_DIR = tempfile.mkdtemp(prefix="lab-upgrade-")
-atexit.register(lambda: shutil.rmtree(_UPGRADE_LOG_DIR, ignore_errors=True))
+_PRESERVE_UPGRADE_LOGS = False
+
+
+def _cleanup_upgrade_logs():
+    if not _PRESERVE_UPGRADE_LOGS:
+        shutil.rmtree(_UPGRADE_LOG_DIR, ignore_errors=True)
+
+
+atexit.register(_cleanup_upgrade_logs)
 
 ANSI_PATTERN = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 
@@ -112,7 +120,7 @@ def get_upgrade_command(target: dict) -> tuple:
         if shutil.which("pacman"):
             return "sudo pacman -Syu --noconfirm", "local"
         if shutil.which("apt-get"):
-            return "sudo apt-get update && sudo apt-get dist-upgrade -y", "local"
+            return "sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y", "local"
         if shutil.which("dnf"):
             return "sudo dnf upgrade -y", "local"
         return "yay -Syu --noconfirm --needed", "local"
@@ -120,7 +128,7 @@ def get_upgrade_command(target: dict) -> tuple:
     remote_cmds = {
         "dnf": ("sudo dnf upgrade -y", "remote_dnf"),
         "yum": ("sudo dnf upgrade -y", "remote_dnf"),
-        "apt": ("sudo apt-get update && sudo apt-get dist-upgrade -y", "remote_apt"),
+        "apt": ("sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y", "remote_apt"),
         "pacman": ("sudo pacman -Syu --noconfirm", "remote_pacman"),
         "apk": ("sudo apk update && sudo apk upgrade", "remote_apk"),
         "tdnf": ("sudo tdnf update -y", "remote_photon"),
@@ -339,6 +347,14 @@ def run_serial_upgrades(candidates: list) -> list:
         states.append(s)
         hname = s.hostname
         cmd, mode = get_upgrade_command(c)
+        if not cmd:
+            s.status = "failed"
+            s.success = False
+            s.err_msg = mode
+            s.stage = mode
+            ui_warn(f"節點 [{hname}] 略過升級: {mode}")
+            ui_divider()
+            continue
         ui_info(f"🚀 開始對節點 [{hname}] 執行原生套件升級 ({mode})...")
         ui_kv("執行指令", cmd)
 
@@ -395,14 +411,16 @@ def upgrade_cluster(target_hosts: list = None, force: bool = False, serial: bool
     # 2. 確定升級目標清單
     candidates = []
     if target_hosts:
+        targets = get_live_cluster_targets()
         for th in target_hosts:
-            t = next((node for node in CLUSTER_TARGETS if node["name"] == th), None)
+            th_low = th.lower()
+            t = next((node for node in targets if node["name"].lower() == th_low or node["host"].lower() == th_low), None)
             if t:
                 candidates.append(t)
             else:
                 ui_warn(f"找不到指定節點: {th}")
     else:
-        for node in CLUSTER_TARGETS:
+        for node in get_live_cluster_targets():
             hname = node["name"]
             info = res_map.get(hname, {})
             if info.get("upg_count", 0) > 0:
@@ -484,6 +502,8 @@ def upgrade_cluster(target_hosts: list = None, force: bool = False, serial: bool
     # 5. 核心需求：錯誤自動彙整專區 (Error Log Aggregation)
     # 絕不讓使用者翻找 log，自動自日誌中提取最後/關鍵錯誤行
     if failed_states:
+        global _PRESERVE_UPGRADE_LOGS
+        _PRESERVE_UPGRADE_LOGS = True
         print(f"\n{C_BOLD}{C_RED}============================================================{C_RESET}")
         print(f"{C_BOLD}{C_RED}  🚨 升級異常節點錯誤日誌彙整 (已為您自日誌自動提取關鍵錯誤)  {C_RESET}")
         print(f"{C_BOLD}{C_RED}============================================================{C_RESET}")
@@ -533,7 +553,7 @@ def upgrade_cluster(target_hosts: list = None, force: bool = False, serial: bool
         import sync_ops_tools
         local_ver = sync_ops_tools.get_local_version()
         remote_ver = sync_ops_tools.get_remote_version()
-        if remote_ver and sync_ops_tools._parse_semver(remote_ver) > sync_ops_tools._parse_semver(local_ver):
+        if remote_ver and sync_ops_tools.compare_versions(remote_ver, local_ver) > 0:
             ui_info(f"發現新版維運工具鏈 v{remote_ver} (本機目前: v{local_ver})，準備同步升級...")
             if force or ui_confirm(f"是否同步更新本機與目標節點之維運工具鏈至 v{remote_ver}？", default="y"):
                 sync_ops_tools.update_tools_from_gitea(force=True, check_only=False)

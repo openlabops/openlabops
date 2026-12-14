@@ -10,7 +10,7 @@
 flowchart LR
     Generator --> Parser["JSON Schema 解析器"]
     Parser --> Formatter["Markdown 區塊格式化器\n(系統規格、網路介面、磁碟、Systemd、Docker)"]
-    Formatter --> MD["Private-Vault / Node Information/<hostname>.md"]
+    Formatter --> MD["Knowledge-Base / Node Information/<hostname>.md"]
 ```
 
 * **無外部第三方依賴**：完全採用 Python 3 標準庫（`json`, `os`, `sys`, `argparse`, `datetime`）。
@@ -23,7 +23,7 @@ flowchart LR
 ```bash
 # 1. 批次將整個 node-information 目錄渲染至指定資料夾
 render-node-doc /home/labadmin/openlab-configs/node-information \
-  --out-dir "/home/labadmin/Private-Vault/80_Raw_Data/Homelab/Node Information"
+  --out-dir "/home/labadmin/Knowledge-Base/Nodes"
 
 # 2. 僅渲染單一節點 JSON 至終端 (標準輸出)
 render-node-doc /home/labadmin/openlab-configs/node-information/node_srv-node1.json

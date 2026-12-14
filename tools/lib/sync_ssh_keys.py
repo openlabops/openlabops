@@ -34,8 +34,15 @@ for _k in _keys:
 DEFAULT_MANAGED_KEYS = list(dict.fromkeys(DEFAULT_MANAGED_KEYS))
 
 
+def _validate_key_name(key_name: str) -> str:
+    if not key_name or "/" in key_name or "\\" in key_name or ".." in key_name or key_name.startswith("-"):
+        raise ValueError(f"Unsafe key name: {key_name!r}")
+    return key_name
+
+
 def fetch_remote_key_content(key_name: str) -> str:
     """從 Gitea REST API 或本機 secrets 倉庫獲取指定金鑰內容"""
+    key_name = _validate_key_name(key_name)
     token = load_gitea_token()
     headers = {}
     if token:
@@ -55,13 +62,14 @@ def fetch_remote_key_content(key_name: str) -> str:
         pass
 
     # Fallback to local secrets repo if available
-    local_path = os.path.join(LOCAL_SECRETS_DIR, key_name)
-    if os.path.exists(local_path):
-        try:
-            with open(local_path, "r", encoding="utf-8") as f:
-                return f.read()
-        except Exception:
-            pass
+    if LOCAL_SECRETS_DIR:
+        local_path = os.path.join(LOCAL_SECRETS_DIR, key_name)
+        if os.path.exists(local_path):
+            try:
+                with open(local_path, "r", encoding="utf-8") as f:
+                    return f.read()
+            except Exception:
+                pass
 
     return ""
 
@@ -81,6 +89,12 @@ def sync_ssh_keys(keys=None, check_only: bool = False, force: bool = False) -> b
     updated_count = 0
 
     for key_name in keys:
+        try:
+            key_name = _validate_key_name(key_name)
+        except ValueError as e:
+            ui_warn(f"略過不安全金鑰名稱: {e}")
+            all_ok = False
+            continue
         target_path = os.path.join(SSH_DIR, key_name)
         remote_content = fetch_remote_key_content(key_name)
 
@@ -114,10 +128,20 @@ def sync_ssh_keys(keys=None, check_only: bool = False, force: bool = False) -> b
             ui_warn(f"[{key_name}] 偵測到本機與遠端機密庫存在差異！(check-only 模式未寫入)")
             continue
 
-        # Write new content
-        with open(target_path, "w", encoding="utf-8") as f:
-            f.write(remote_content)
-        os.chmod(target_path, expected_perm)
+        # Write new content atomically with strict mode (no TOCTOU window)
+        tmp_path = f"{target_path}.tmp.{os.getpid()}"
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, expected_perm)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(remote_content)
+            os.chmod(tmp_path, expected_perm)
+            os.replace(tmp_path, target_path)
+        except Exception:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
         ui_success(f"[{key_name}] ✨ 成功同步並部署至 {target_path} (權限: {oct(expected_perm)})")
         updated_count += 1
 

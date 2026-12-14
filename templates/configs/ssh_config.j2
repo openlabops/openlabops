@@ -30,20 +30,20 @@ Host gw-node {{ networks.gateway_ip }}
 {%- if nodes is defined and nodes %}
 # 3. Dynamic Managed Nodes (conf/nodes/*.json)
 {%- for n in nodes %}
-Host {{ n.hostname }} {{ n.primary_ip }}
-    HostName {{ n.primary_ip }}
-    User {{ n.target_user }}
-    IdentityFile ~/.ssh/{{ n.target_key }}
+Host {{ n.hostname | trim }} {{ n.primary_ip | trim }}
+    HostName {{ n.primary_ip | trim }}
+    User {{ n.target_user | trim }}
+    IdentityFile ~/.ssh/{{ n.target_key | trim }}
     IdentitiesOnly yes
 {%- endfor %}
 {%- elif inventory is defined and inventory.servers is defined and inventory.servers.linux is defined %}
 # 3. Managed Servers
 {%- for h_name, h_info in inventory.servers.linux.hosts.items() %}
-Host {{ h_name }} {{ h_info.ansible_host }}
-    HostName {{ h_info.ansible_host }}
-    User {{ cluster.admin_user }}
-    IdentityFile ~/.ssh/{{ keys.user }}
-    IdentityFile ~/.ssh/{{ keys.ansible }}
+Host {{ h_name | trim }} {{ h_info.ansible_host | trim }}
+    HostName {{ h_info.ansible_host | trim }}
+    User {{ cluster.admin_user | trim }}
+    IdentityFile ~/.ssh/{{ keys.user | trim }}
+    IdentityFile ~/.ssh/{{ keys.ansible | trim }}
     IdentitiesOnly yes
 {%- endfor %}
 {%- endif %}
@@ -56,5 +56,5 @@ Host *
     StrictHostKeyChecking accept-new
     UserKnownHostsFile ~/.ssh/known_hosts
     ControlMaster auto
-    ControlPath ~/.ssh/sockets/%r@%h:%p
+    ControlPath ~/.ssh/sockets/%C
     ControlPersist 10m

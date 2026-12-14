@@ -36,13 +36,23 @@ jobs:
           org_name: ${{ '{' }}{{ '{' }} vars.ORG_NAME || '{{ git_platform.org }}' {{ '}' }}{{ '}' }}
           token: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
 
+      - name: 驗證輸入參數安全性
+        env:
+          TARGET_NODES: ${{ '{' }}{{ '{' }} inputs.target_nodes || 'all:!appliances' {{ '}' }}{{ '}' }}
+        run: |
+          if ! echo "$TARGET_NODES" | grep -Eq '^[a-zA-Z0-9._,:!*@-]+$'; then
+            echo "Error: Invalid target_nodes '$TARGET_NODES'" >&2
+            exit 1
+          fi
+
       - name: 產生新 Git 存取 Key Pair
         uses: ./.gitea/actions/generate-key-pair
         with:
           key_name: "{{ (keys.git | regex_replace('\\.key$', '')) if keys is defined and keys.git is defined else 'git' }}"
           key_type: "ed25519"
           dest_dir: "/tmp/ssh_rotation"
-          comment: "git-rotation"
+          comment: "{{ (keys.git | regex_replace('\\.key$', '')) if keys is defined and keys.git is defined else 'git' }}"
+          append_timestamp: "true"
 
       - name: 讀取公鑰內容
         run: |
@@ -55,11 +65,13 @@ jobs:
           GITEA_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
         run: |
           KEY_TITLE="git-$(date +%Y%m%d%H%M%S)"
-          RESPONSE=$(curl -s -X POST "http://${GITEA_HOST}/api/v1/user/keys" \
+          PAYLOAD=$(KEY_TITLE="$KEY_TITLE" python3 -c 'import json,os; print(json.dumps({"title": os.environ["KEY_TITLE"], "key": os.environ["NEW_PUB_KEY"]}))')
+          RESPONSE=$(curl -fsS -X POST "http://${GITEA_HOST}/api/v1/user/keys" \
             -H "Authorization: token ${BOT_TOKEN}" \
             -H "Content-Type: application/json" \
-            -d "{\"title\":\"${KEY_TITLE}\",\"key\":\"${NEW_PUB_KEY}\"}")
+            -d "$PAYLOAD")
           echo "Gitea Add Key Response: ${RESPONSE}"
+          printf '%s' "$RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert isinstance(d,dict) and d.get("id"), f"Invalid Gitea key response: {d}"'
 
       - name: 透過 GitHub API 寫入新 SSH 公鑰
         env:
@@ -67,12 +79,14 @@ jobs:
         run: |
           if [ -n "${GH_TOKEN}" ]; then
             KEY_TITLE="git-$(date +%Y%m%d%H%M%S)"
-            RESPONSE=$(curl -s -X POST "https://api.github.com/user/keys" \
+            PAYLOAD=$(KEY_TITLE="$KEY_TITLE" python3 -c 'import json,os; print(json.dumps({"title": os.environ["KEY_TITLE"], "key": os.environ["NEW_PUB_KEY"]}))')
+            RESPONSE=$(curl -fsS -X POST "https://api.github.com/user/keys" \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
-              -d "{\"title\":\"${KEY_TITLE}\",\"key\":\"${NEW_PUB_KEY}\"}")
+              -d "$PAYLOAD")
             echo "GitHub Add Key Response: ${RESPONSE}"
+            printf '%s' "$RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert isinstance(d,dict) and d.get("id"), f"Invalid GitHub key response: {d}"'
           else
             echo "GH_TOKEN 尚未配置，跳過 GitHub API 金鑰註冊。"
           fi
@@ -80,47 +94,31 @@ jobs:
       - name: 驗證新 SSH 私鑰與 Git 服務連線
         env:
           GITEA_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
+          GH_TOKEN: ${{ '{' }}{{ '{' }} secrets.GH_TOKEN {{ '}' }}{{ '}' }}
         run: |
           ssh-keyscan -H "${GITEA_HOST}" github.com >> ~/.ssh/known_hosts 2>/dev/null || true
           echo "Testing Gitea SSH connection..."
-          ssh -o StrictHostKeyChecking=accept-new -i /tmp/ssh_rotation/{{ keys.git | default('git.key') }} -T "git@${GITEA_HOST}" 2>&1 || true
-          echo "Testing GitHub SSH connection..."
-          ssh -o StrictHostKeyChecking=accept-new -i /tmp/ssh_rotation/{{ keys.git | default('git.key') }} -T git@github.com 2>&1 || true
-
-      - name: 透過 Gitea API 移除舊與孤兒自動 SSH 公鑰
-        env:
-          BOT_TOKEN: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
-          GITEA_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
-        run: |
-          KEYS_JSON=$(curl -s -X GET "http://${GITEA_HOST}/api/v1/user/keys" -H "Authorization: token ${BOT_TOKEN}")
-          OLD_KEY_IDS=$(printf '%s' "${KEYS_JSON}" | python3 -c 'import json,os,re,sys; new_b=next((x for x in os.environ.get("NEW_PUB_KEY","").split() if x.startswith("AAAA")),""); old_b=next((x for x in os.environ.get("OLD_PUB_KEY","").split() if x.startswith("AAAA")),""); print(" ".join(str(i["id"]) for i in (json.load(sys.stdin) or []) if isinstance(i,dict) and new_b and new_b not in str(i.get("key","")) and ((old_b and old_b in str(i.get("key",""))) or re.match(r"^git-\d{8,}$",str(i.get("title",""))))))')
-          if [ -n "${OLD_KEY_IDS}" ]; then
-            for KID in ${OLD_KEY_IDS}; do
-              echo "Removing old/orphan Gitea SSH key ID: ${KID}"
-              curl -s -X DELETE "http://${GITEA_HOST}/api/v1/user/keys/${KID}" -H "Authorization: token ${BOT_TOKEN}"
-            done
-          else
-            echo "未找到相符的舊或孤兒 Gitea SSH 金鑰 ID，跳過刪除。"
+          GITEA_OUT=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i /tmp/ssh_rotation/{{ keys.git | default('git.key') }} -T "git@${GITEA_HOST}" 2>&1 || true)
+          echo "$GITEA_OUT"
+          if echo "$GITEA_OUT" | grep -qiE "Permission denied|Authentication failed"; then
+            echo "❌ Gitea SSH authentication verification failed!" >&2
+            exit 1
           fi
-
-      - name: 透過 GitHub API 移除舊與孤兒自動 SSH 公鑰
-        env:
-          GH_TOKEN: ${{ '{' }}{{ '{' }} secrets.GH_TOKEN {{ '}' }}{{ '}' }}
-        run: |
+          if ! echo "$GITEA_OUT" | grep -qiE "successfully authenticated|Hi there|You've successfully"; then
+            echo "❌ Gitea SSH verification did not confirm authentication!" >&2
+            exit 1
+          fi
           if [ -n "${GH_TOKEN}" ]; then
-            KEYS_JSON=$(curl -s -X GET "https://api.github.com/user/keys" -H "Authorization: Bearer ${GH_TOKEN}")
-            OLD_KEY_IDS=$(printf '%s' "${KEYS_JSON}" | python3 -c 'import json,os,re,sys; new_b=next((x for x in os.environ.get("NEW_PUB_KEY","").split() if x.startswith("AAAA")),""); old_b=next((x for x in os.environ.get("OLD_PUB_KEY","").split() if x.startswith("AAAA")),""); print(" ".join(str(i["id"]) for i in (json.load(sys.stdin) or []) if isinstance(i,dict) and new_b and new_b not in str(i.get("key","")) and ((old_b and old_b in str(i.get("key",""))) or re.match(r"^git-\d{8,}$",str(i.get("title",""))))))')
-            if [ -n "${OLD_KEY_IDS}" ]; then
-              for KID in ${OLD_KEY_IDS}; do
-                echo "Removing old/orphan GitHub SSH key ID: ${KID}"
-                curl -s -X DELETE "https://api.github.com/user/keys/${KID}" -H "Authorization: Bearer ${GH_TOKEN}"
-              done
-            else
-              echo "未找到相符的舊或孤兒 GitHub SSH 金鑰 ID，跳過刪除。"
+            echo "Testing GitHub SSH connection..."
+            GH_OUT=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i /tmp/ssh_rotation/{{ keys.git | default('git.key') }} -T git@github.com 2>&1 || true)
+            echo "$GH_OUT"
+            if echo "$GH_OUT" | grep -qiE "Permission denied|Authentication failed" || ! echo "$GH_OUT" | grep -qi "successfully authenticated"; then
+              echo "❌ GitHub SSH authentication verification failed!" >&2
+              exit 1
             fi
           fi
 
-      - name: 複製新金鑰至 Secrets 倉庫
+      - name: 複製新金鑰至 Secrets 倉庫 (先持久化再刪舊鑰)
         run: |
           cp -f /tmp/ssh_rotation/{{ keys.git | default('git.key') }} /tmp/{{ git_platform.repo_prefix }}-secrets/ssh-key/{{ keys.git | default('git.key') }}
           cp -f /tmp/ssh_rotation/{{ keys.git | default('git.key') | regex_replace('\\.key$', '.pub') }} /tmp/{{ git_platform.repo_prefix }}-secrets/ssh-key/{{ keys.git | default('git.key') | regex_replace('\\.key$', '.pub') }}
@@ -132,6 +130,63 @@ jobs:
           commit_msg: "chore(ssh): rotate git ssh key pair"
           author_name: "ci-bot"
           author_email: "ci-bot@{{ cluster.domain }}"
+
+      - name: 透過 Gitea API 移除舊與孤兒自動 SSH 公鑰
+        env:
+          BOT_TOKEN: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
+          GITEA_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
+        run: |
+          KEYS_JSON=$(curl -fsS -X GET "http://${GITEA_HOST}/api/v1/user/keys" -H "Authorization: token ${BOT_TOKEN}")
+          OLD_KEY_IDS=$(printf '%s' "${KEYS_JSON}" | python3 -c 'import json,os,re,sys; keys=json.load(sys.stdin) or []; new_b=next((x for x in os.environ.get("NEW_PUB_KEY","").split() if x.startswith("AAAA")),""); old_b=next((x for x in os.environ.get("OLD_PUB_KEY","").split() if x.startswith("AAAA")),""); assert new_b and any(isinstance(i,dict) and new_b in str(i.get("key","")) for i in keys), "New key not found in Gitea keys!"; print(" ".join(str(i["id"]) for i in keys if isinstance(i,dict) and new_b not in str(i.get("key","")) and ((old_b and old_b in str(i.get("key",""))) or re.match(r"^git-\d{8,}$",str(i.get("title",""))))))')
+          if [ -n "${OLD_KEY_IDS}" ]; then
+            for KID in ${OLD_KEY_IDS}; do
+              echo "Removing old/orphan Gitea SSH key ID: ${KID}"
+              curl -fsS -X DELETE "http://${GITEA_HOST}/api/v1/user/keys/${KID}" -H "Authorization: token ${BOT_TOKEN}"
+            done
+          else
+            echo "未找到相符的舊或孤兒 Gitea SSH 金鑰 ID，跳過刪除。"
+          fi
+
+      - name: 刪除舊鑰後複驗 Gitea SSH 連線（防 key-ID 誤刪或不同步）
+        env:
+          BOT_TOKEN: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
+          GITEA_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
+        run: |
+          GITEA_POST_OUT=$(ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -i /tmp/ssh_rotation/{{ keys.git | default('git.key') }} -T "git@${GITEA_HOST}" 2>&1 || true)
+          echo "$GITEA_POST_OUT"
+          if ! echo "$GITEA_POST_OUT" | grep -qiE "successfully authenticated|Hi there|You've successfully"; then
+            echo "⚠️ 刪除舊金鑰後 Gitea SSH 驗證異常，嘗試透過 API 重新補寫新公鑰..." >&2
+            KEY_TITLE="git-reheal-$(date +%Y%m%d%H%M%S)"
+            PAYLOAD=$(KEY_TITLE="$KEY_TITLE" python3 -c 'import json,os; print(json.dumps({"title": os.environ["KEY_TITLE"], "key": os.environ["NEW_PUB_KEY"]}))')
+            curl -fsS -X POST "http://${GITEA_HOST}/api/v1/user/keys" \
+              -H "Authorization: token ${BOT_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$PAYLOAD" || true
+            sleep 2
+            GITEA_RETRY_OUT=$(ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -i /tmp/ssh_rotation/{{ keys.git | default('git.key') }} -T "git@${GITEA_HOST}" 2>&1 || true)
+            echo "$GITEA_RETRY_OUT"
+            if ! echo "$GITEA_RETRY_OUT" | grep -qiE "successfully authenticated|Hi there|You've successfully"; then
+              echo "❌ 刪除舊金鑰後 Gitea SSH 仍無法通過驗證（請檢查 Gitea authorized_keys 同步狀態）！" >&2
+              exit 1
+            fi
+          fi
+
+      - name: 透過 GitHub API 移除舊與孤兒自動 SSH 公鑰
+        env:
+          GH_TOKEN: ${{ '{' }}{{ '{' }} secrets.GH_TOKEN {{ '}' }}{{ '}' }}
+        run: |
+          if [ -n "${GH_TOKEN}" ]; then
+            KEYS_JSON=$(curl -fsS -X GET "https://api.github.com/user/keys" -H "Authorization: Bearer ${GH_TOKEN}")
+            OLD_KEY_IDS=$(printf '%s' "${KEYS_JSON}" | python3 -c 'import json,os,re,sys; keys=json.load(sys.stdin) or []; new_b=next((x for x in os.environ.get("NEW_PUB_KEY","").split() if x.startswith("AAAA")),""); old_b=next((x for x in os.environ.get("OLD_PUB_KEY","").split() if x.startswith("AAAA")),""); assert new_b and any(isinstance(i,dict) and new_b in str(i.get("key","")) for i in keys), "New key not found in GitHub keys!"; print(" ".join(str(i["id"]) for i in keys if isinstance(i,dict) and new_b not in str(i.get("key","")) and ((old_b and old_b in str(i.get("key",""))) or re.match(r"^git-\d{8,}$",str(i.get("title",""))))))')
+            if [ -n "${OLD_KEY_IDS}" ]; then
+              for KID in ${OLD_KEY_IDS}; do
+                echo "Removing old/orphan GitHub SSH key ID: ${KID}"
+                curl -fsS -X DELETE "https://api.github.com/user/keys/${KID}" -H "Authorization: Bearer ${GH_TOKEN}"
+              done
+            else
+              echo "未找到相符的舊或孤兒 GitHub SSH 金鑰 ID，跳過刪除。"
+            fi
+          fi
 
       - name: 配置連線金鑰供 Ansible 派發
         uses: ./.gitea/actions/setup-ssh-auth

@@ -51,7 +51,7 @@
     - name: 雙重防護：清除任何帶有 {{ endpoint_name }}-client 註解之公鑰條目
       ansible.builtin.lineinfile:
         path: "~{{ target_account }}/.ssh/authorized_keys"
-        regexp: '.*[#\s]+{{ endpoint_name }}-client(\s.*)?$'
+        regexp: '.*[#\s]+{{ endpoint_name | regex_escape }}-client(\s.*)?$'
         state: absent
       become: true
       register: revoke_by_comment_res

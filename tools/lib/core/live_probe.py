@@ -17,7 +17,15 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 from core.config import get_cluster_targets
-CLUSTER_TARGETS = get_cluster_targets()
+_CLUSTER_TARGETS_CACHE = None
+
+
+def get_live_cluster_targets(force_refresh: bool = False) -> list:
+    """延遲載入叢集節點目標清單，避免模組 import 時即觸發 Gitea Runner 派發"""
+    global _CLUSTER_TARGETS_CACHE
+    if _CLUSTER_TARGETS_CACHE is None or force_refresh:
+        _CLUSTER_TARGETS_CACHE = get_cluster_targets()
+    return _CLUSTER_TARGETS_CACHE
 
 REMOTE_PYTHON_PROBE = r'''
 import os, glob, hashlib, base64, json, subprocess
@@ -73,13 +81,19 @@ for acc, fpath in candidates:
 
 upg_count = 0
 upg_samples = []
+detected_mgr = ""
+detected_os = ""
+fu_count = 0
+fu_sample = ""
 try:
     if os.path.exists("/usr/bin/pacman") or os.path.exists("/bin/pacman"):
+        detected_mgr = "pacman"
         res = subprocess.run("pacman -Qu 2>/dev/null", shell=True, capture_output=True, text=True)
         lines = [l.split()[0] for l in res.stdout.strip().split("\n") if l.strip()]
         upg_count = len(lines)
         upg_samples = lines[:3]
     elif os.path.exists("/usr/bin/tdnf"):
+        detected_mgr = "tdnf"
         dry = subprocess.run("sudo -n tdnf update --assumeno 2>&1", shell=True, capture_output=True, text=True)
         if dry.returncode == 0 and "Nothing to do." in dry.stdout:
             upg_count = 0
@@ -97,21 +111,25 @@ try:
             upg_count = len(lines)
             upg_samples = lines[:3]
     elif os.path.exists("/usr/bin/dnf"):
+        detected_mgr = "dnf"
         res = subprocess.run("sudo dnf check-update 2>/dev/null", shell=True, capture_output=True, text=True)
         lines = [l.split()[0] for l in res.stdout.strip().split("\n") if any(l.endswith(arch) for arch in [".aarch64", ".noarch", ".x86_64", "ol10_appstream", "ol10_baseos_latest"])]
         upg_count = len(lines)
         upg_samples = [l.split(".")[0] for l in lines[:3]]
     elif os.path.exists("/sbin/apk") or os.path.exists("/usr/bin/apk"):
+        detected_mgr = "apk"
         res = subprocess.run("apk version -v -l '<' 2>/dev/null", shell=True, capture_output=True, text=True)
         lines = [l.split()[0] for l in res.stdout.strip().split("\n") if l.strip() and "<" in l]
         upg_count = len(lines)
         upg_samples = lines[:3]
     elif os.path.exists("/usr/bin/apt-get") or os.path.exists("/usr/bin/apt"):
+        detected_mgr = "apt"
         res = subprocess.run("apt-get -s upgrade 2>/dev/null", shell=True, capture_output=True, text=True)
         lines = [l.split()[1] for l in res.stdout.strip().split("\n") if l.startswith("Inst ")]
         upg_count = len(lines)
         upg_samples = lines[:3]
     elif os.path.exists("/usr/sbin/pkg"):
+        detected_mgr = "pkg"
         res = subprocess.run("pkg upgrade -n 2>/dev/null", shell=True, capture_output=True, text=True)
         for line in res.stdout.split("\n"):
             if "to be upgraded" in line:
@@ -120,7 +138,40 @@ try:
             if "->" in line:
                 pkg_name = line.split(":")[0].strip()
                 if pkg_name and len(upg_samples) < 3: upg_samples.append(pkg_name)
-        pass
+except: pass
+
+try:
+    if not detected_os and os.path.exists("/etc/os-release"):
+        _os_kv = {}
+        with open("/etc/os-release", "r", encoding="utf-8", errors="ignore") as _f:
+            for _l in _f:
+                if "=" in _l:
+                    _k, _v = _l.strip().split("=", 1)
+                    _os_kv[_k] = _v.strip().strip('"').strip("'")
+        _raw_os = _os_kv.get("PRETTY_NAME") or _os_kv.get("NAME") or _os_kv.get("ID") or ""
+        _low_os = _raw_os.lower()
+        if "photon" in _low_os:
+            detected_os = "Photon OS"
+        elif "arch" in _low_os:
+            detected_os = "Arch Linux"
+        elif "oracle" in _low_os:
+            detected_os = "Oracle Linux"
+        elif "ubuntu" in _low_os:
+            detected_os = "Ubuntu"
+        elif "debian" in _low_os:
+            detected_os = "Debian"
+        elif "alpine" in _low_os:
+            detected_os = "Alpine Linux"
+        elif "rocky" in _low_os:
+            detected_os = "Rocky Linux"
+        elif "alma" in _low_os:
+            detected_os = "AlmaLinux"
+        elif "fedora" in _low_os:
+            detected_os = "Fedora"
+        elif "suse" in _low_os:
+            detected_os = "openSUSE"
+        elif _raw_os:
+            detected_os = _raw_os[:32]
 except: pass
 
 reboot_required = False
@@ -151,13 +202,6 @@ try:
             if pkg_ver and running_ver and pkg_ver != running_ver:
                 reboot_required = True
                 reboot_reason = "kernel_updated"
-    elif os.path.exists("/bin/bsd-version"):
-        res = subprocess.run("bsd-version -k 2>/dev/null", shell=True, capture_output=True, text=True)
-        installed_k = res.stdout.strip()
-        running_k = os.uname().release
-        if installed_k and running_k and installed_k != running_k:
-            reboot_required = True
-            reboot_reason = "kernel_updated"
 except: pass
 
 git_repos = []
@@ -223,7 +267,7 @@ try:
 except Exception:
     pass
 
-print(json.dumps({"keys": keys, "upg_count": upg_count, "upg_samples": upg_samples, "reboot_required": reboot_required, "reboot_reason": reboot_reason, "git_repos": git_repos}))
+print(json.dumps({"keys": keys, "upg_count": upg_count, "upg_samples": upg_samples, "fu_count": fu_count, "fu_sample": fu_sample, "os": detected_os, "package_manager": detected_mgr, "reboot_required": reboot_required, "reboot_reason": reboot_reason, "git_repos": git_repos}))
 '''
 
 
@@ -271,31 +315,38 @@ done
 
 upg_count=0
 upg_samples=""
+det_mgr=""
+det_os=""
 if [ -x /usr/sbin/pkg ]; then
+    det_mgr="pkg"
     out=$(pkg upgrade -n 2>/dev/null)
     cnt=$(echo "$out" | grep -i "to be upgraded" | awk '{for(i=1;i<=NF;i++) if($i~/^[0-9]+$/) {print $i; exit}}')
     if [ -n "$cnt" ]; then upg_count=$cnt; fi
     samples=$(echo "$out" | grep -E "->|to be upgraded" | grep ":" | head -n 3 | cut -d: -f1 | tr '\n' ',' | sed 's/,$//')
     if [ -n "$samples" ]; then upg_samples="$samples"; fi
 elif [ -x /usr/bin/pacman ] || [ -x /bin/pacman ]; then
+    det_mgr="pacman"
     out=$(pacman -Qu 2>/dev/null)
     cnt=$(echo "$out" | grep -c '^[a-zA-Z0-9]' || true)
     upg_count=$cnt
     samples=$(echo "$out" | head -n 3 | awk '{print $1}' | tr '\n' ',' | sed 's/,$//')
     if [ -n "$samples" ]; then upg_samples="$samples"; fi
 elif [ -x /sbin/apk ] || [ -x /usr/bin/apk ]; then
+    det_mgr="apk"
     out=$(apk version -v -l '<' 2>/dev/null)
     cnt=$(echo "$out" | grep -c '<' || true)
     upg_count=$cnt
     samples=$(echo "$out" | grep '<' | head -n 3 | awk '{print $1}' | tr '\n' ',' | sed 's/,$//')
     if [ -n "$samples" ]; then upg_samples="$samples"; fi
 elif [ -x /usr/bin/apt-get ]; then
+    det_mgr="apt"
     out=$(apt-get -s upgrade 2>/dev/null)
     cnt=$(echo "$out" | grep -c '^Inst ' || true)
     upg_count=$cnt
     samples=$(echo "$out" | grep '^Inst ' | head -n 3 | awk '{print $2}' | tr '\n' ',' | sed 's/,$//')
     if [ -n "$samples" ]; then upg_samples="$samples"; fi
 elif [ -x /usr/bin/tdnf ]; then
+    det_mgr="tdnf"
     dry=$(sudo -n tdnf update --assumeno 2>&1 || tdnf update --assumeno 2>&1 || true)
     if echo "$dry" | grep -q "Nothing to do."; then
         upg_count=0
@@ -307,6 +358,7 @@ elif [ -x /usr/bin/tdnf ]; then
         if [ -n "$samples" ]; then upg_samples="$samples"; fi
     fi
 elif [ -x /usr/bin/dnf ]; then
+    det_mgr="dnf"
     out=$(dnf check-update 2>/dev/null || true)
     cnt=$(echo "$out" | grep -E '\.(aarch64|x86_64|noarch)' | wc -l || true)
     upg_count=$cnt
@@ -321,6 +373,19 @@ reboot_reason=""
 if [ -f /var/run/reboot-required ] || [ -f /run/reboot-required ]; then
     reboot_required="true"
     reboot_reason="flag_file"
+fi
+
+if [ -f /etc/os-release ]; then
+    raw_os=$(awk -F= '/^(PRETTY_NAME|NAME)=/{gsub(/^["'"'"']|["'"'"']$/, "", $2); if($1=="PRETTY_NAME") p=$2; else n=$2} END{print (p ? p : n)}' /etc/os-release 2>/dev/null)
+    case "$raw_os" in
+        *Photon*|*photon*) det_os="Photon OS" ;;
+        *Arch*|*arch*) det_os="Arch Linux" ;;
+        *Oracle*|*oracle*) det_os="Oracle Linux" ;;
+        *Ubuntu*|*ubuntu*) det_os="Ubuntu" ;;
+        *Debian*|*debian*) det_os="Debian" ;;
+        *Alpine*|*alpine*) det_os="Alpine Linux" ;;
+        *) det_os=$(printf "%s" "$raw_os" | tr -d '"' | cut -c1-32) ;;
+    esac
 fi
 
 samples_json=""
@@ -339,9 +404,51 @@ if [ -n "$upg_samples" ]; then
     IFS=$old_ifs
 fi
 
-printf '{"keys":[%s],"upg_count":%d,"upg_samples":[%s],"fu_count":%d,"fu_sample":"%s","reboot_required":%s,"reboot_reason":"%s"}\n' \
-    "$keys_json" "$upg_count" "$samples_json" "$fu_count" "$fu_sample" "$reboot_required" "$reboot_reason"
+printf '{"keys":[%s],"upg_count":%d,"upg_samples":[%s],"fu_count":%d,"fu_sample":"%s","os":"%s","package_manager":"%s","reboot_required":%s,"reboot_reason":"%s"}\n' \
+    "$keys_json" "$upg_count" "$samples_json" "$fu_count" "$fu_sample" "$det_os" "$det_mgr" "$reboot_required" "$reboot_reason"
 '''
+
+
+def _parse_authorized_keys_lines(raw_text: str, account: str = "root") -> list:
+    """解析 SSH authorized_keys 文字並計算 SHA256 指紋"""
+    known_types = {"ssh-ed25519", "ssh-rsa", "ssh-dss", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"}
+    keys = []
+    for line in str(raw_text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        opts, ktype, b64, comment = "", "", "", ""
+        if parts[0] in known_types:
+            ktype = parts[0]
+            b64 = parts[1] if len(parts) > 1 else ""
+            comment = " ".join(parts[2:]) if len(parts) > 2 else ""
+        else:
+            for i, p in enumerate(parts):
+                if p in known_types:
+                    opts = " ".join(parts[:i])
+                    ktype = p
+                    b64 = parts[i + 1] if len(parts) > i + 1 else ""
+                    comment = " ".join(parts[i + 2:]) if len(parts) > i + 2 else ""
+                    break
+        if not ktype or not b64:
+            continue
+        fp = ""
+        try:
+            fp = "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(b64)).digest()).decode("ascii").rstrip("=")
+        except Exception:
+            pass
+        keys.append({
+            "account": account,
+            "options": opts or "(無 IP 限制)",
+            "key_type": ktype,
+            "comment": comment,
+            "fingerprint": fp,
+            "b64": b64,
+        })
+    return keys
+
+
 
 
 def probe_single_node(node: dict, debug: bool = False) -> dict:
@@ -349,7 +456,7 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
     hname = node["name"]
     is_local = node.get("is_local", False)
     os_name = node.get("os", "Linux")
-    mgr = node.get("mgr", "pkg")
+    mgr = node.get("mgr", "generic")
 
     debug_info = {
         "ssh_cmd": "",
@@ -372,7 +479,9 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
             raw_out = res.stdout.strip()
         else:
             targets_to_try = []
-            if node.get("ssh_target"):
+            if hname and hname not in targets_to_try:
+                targets_to_try.append(hname)
+            if node.get("ssh_target") and node["ssh_target"] not in targets_to_try:
                 targets_to_try.append(node["ssh_target"])
             host_val = node.get("host")
             if host_val:
@@ -385,7 +494,7 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
                     for k in [f"~/.ssh/{u}.key", "~/.ssh/ansible.key", "~/.ssh/id_user.key"]:
                         kp = Path(os.path.expanduser(k))
                         if kp.exists():
-                            tgt_str = f"-i {kp} {u}@{host_val}"
+                            tgt_str = f"-i {kp} -o IdentitiesOnly=yes {u}@{host_val}"
                             if tgt_str not in targets_to_try:
                                 targets_to_try.append(tgt_str)
                             break
@@ -398,10 +507,18 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
             for cur_target in targets_to_try:
                 # 拆分目標參數並展開 ~ 路徑
                 target_args = []
+                has_identity_file = False
+                has_identities_only = False
                 for token in shlex.split(cur_target):
+                    if token == "-i":
+                        has_identity_file = True
+                    elif "IdentitiesOnly" in token:
+                        has_identities_only = True
                     if token.startswith("~"):
                         token = os.path.expanduser(token)
                     target_args.append(token)
+                if has_identity_file and not has_identities_only:
+                    target_args = ["-o", "IdentitiesOnly=yes"] + target_args
 
                 base_ssh = [
                     "ssh",
@@ -416,7 +533,7 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
                 py_cmd = base_ssh + ["python3 - 2>/dev/null || /usr/local/bin/python3 - 2>/dev/null || python -"]
                 debug_info["ssh_cmd"] = " ".join(py_cmd)
                 try:
-                    res = subprocess.run(py_cmd, input=REMOTE_PYTHON_PROBE, capture_output=True, text=True, timeout=8)
+                    res = subprocess.run(py_cmd, input=REMOTE_PYTHON_PROBE, capture_output=True, text=True, timeout=15)
                     debug_info["returncode"] = res.returncode
                     debug_info["stderr"] = res.stderr.strip()
                     debug_info["stdout"] = res.stdout.strip()
@@ -433,9 +550,16 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
                         success = True
                         break
 
-                    # 嘗試 2: 若無 Python 或回傳碼非 0，嘗試純 POSIX sh 探針
+                    # 若 SSH 連線本身失敗 (255: 連線逾時/拒絕連線/認證失敗)，無需重複以相同金鑰重試 posix_sh
+                    err_low = res.stderr.strip().lower()
+                    if res.returncode == 255:
+                        if any(k in err_low for k in ("timed out", "connection refused", "no route to host", "network is unreachable")):
+                            break
+                        continue
+
+                    # 嘗試 2: 若遠端無 Python 或回傳碼非 0，嘗試純 POSIX sh 探針
                     sh_cmd = base_ssh + ["sh"]
-                    sh_res = subprocess.run(sh_cmd, input=REMOTE_POSIX_SH_PROBE, capture_output=True, text=True, timeout=8)
+                    sh_res = subprocess.run(sh_cmd, input=REMOTE_POSIX_SH_PROBE, capture_output=True, text=True, timeout=15)
                     debug_info["attempts"].append({
                         "target": cur_target,
                         "method": "posix_sh",
@@ -473,6 +597,7 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
         "upg_samples": [],
         "reboot_required": False,
         "reboot_reason": "",
+        "git_repos": [],
         "elapsed": el,
         "debug_info": debug_info
     }
@@ -484,8 +609,17 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
             data["keys"] = parsed.get("keys", [])
             data["upg_count"] = parsed.get("upg_count", 0)
             data["upg_samples"] = parsed.get("upg_samples", [])
+            data["fu_count"] = parsed.get("fu_count", 0)
+            data["fu_sample"] = parsed.get("fu_sample", "")
+            p_os = str(parsed.get("os", "")).strip()
+            p_mgr = str(parsed.get("package_manager", "")).strip()
+            if p_os and (p_os.lower() != "linux" or data["os"] in ("Linux", "Unknown", "")):
+                data["os"] = p_os
+            if p_mgr:
+                data["package_manager"] = p_mgr
             data["reboot_required"] = parsed.get("reboot_required", False)
             data["reboot_reason"] = parsed.get("reboot_reason", "")
+            data["git_repos"] = parsed.get("git_repos", [])
             debug_info["error_type"] = "OK"
         except Exception:
             debug_info["error_type"] = "JSON_PARSE_ERROR"
@@ -510,19 +644,65 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
 
 def probe_single_node_by_name(hostname: str, debug: bool = True) -> dict:
     """單獨探測指定節點 (除錯測試專用)"""
-    target = next((t for t in CLUSTER_TARGETS if t["name"].lower() == hostname.lower() or t["host"].lower() == hostname.lower()), None)
+    targets = get_live_cluster_targets()
+    target = next((t for t in targets if t["name"].lower() == hostname.lower() or t["host"].lower() == hostname.lower()), None)
     if not target:
         target = {"name": hostname, "host": hostname, "os": "Unknown", "mgr": "pkg"}
     return probe_single_node(target, debug=debug)
 
 
-def probe_all_cluster_nodes(max_workers: int = 12, debug: bool = False) -> tuple:
+def fast_tcp_alive_check(targets: list = None, timeout: float = 0.8) -> dict:
     """
-    並行活體探測全網 12 台節點之 authorized_keys 與即時更新狀態。
+    極速並行 TCP 22 存活預檢（< 1s），先辨識主機是否開機可達，供介面即時渲染使用。
+    """
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+
+    t_list = list(targets if targets is not None else get_live_cluster_targets())
+    if not t_list:
+        return {}
+
+    def _check_one(tgt):
+        name = tgt.get("name", "")
+        if tgt.get("is_local"):
+            return name, True
+        addr = tgt.get("host") or name
+        port = 22
+        try:
+            g = subprocess.run(["ssh", "-G", name], capture_output=True, text=True, timeout=1.5)
+            if g.returncode == 0:
+                for ln in g.stdout.splitlines():
+                    if ln.startswith("hostname "):
+                        v = ln.split(" ", 1)[1].strip()
+                        if v:
+                            addr = v
+                    elif ln.startswith("port "):
+                        try:
+                            port = int(ln.split(" ", 1)[1].strip())
+                        except ValueError:
+                            pass
+        except Exception:
+            pass
+        try:
+            with socket.create_connection((addr, port), timeout=timeout):
+                return name, True
+        except Exception:
+            return name, False
+
+    with ThreadPoolExecutor(max_workers=min(16, len(t_list))) as ex:
+        return dict(ex.map(_check_one, t_list))
+
+
+def probe_all_cluster_nodes(max_workers: int = 12, debug: bool = False, on_node_done=None) -> tuple:
+    """
+    並行活體探測全網節點之 authorized_keys 與即時更新狀態。
+    若提供 on_node_done(result_dict) 回呼，每完成一台節點即即時觸發。
     回傳 (probe_results_dict, total_wall_clock_time)
     """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     t_start = time.time()
-    targets = list(CLUSTER_TARGETS)
+    targets = list(get_live_cluster_targets())
     if not targets:
         try:
             from core.gitea_api import fetch_remote_node_facts
@@ -553,13 +733,17 @@ def probe_all_cluster_nodes(max_workers: int = 12, debug: bool = False) -> tuple
         except Exception:
             pass
 
-    def _worker(target):
-        return probe_single_node(target, debug=debug)
-
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        results = list(executor.map(_worker, targets))
+    out_map = {}
+    if targets:
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(targets))) as executor:
+            futures = {executor.submit(probe_single_node, tgt, debug): tgt for tgt in targets}
+            for fut in as_completed(futures):
+                try:
+                    res = fut.result()
+                    out_map[res["hostname"]] = res
+                    if on_node_done is not None:
+                        on_node_done(res)
+                except Exception:
+                    pass
     total_elapsed = time.time() - t_start
-
-    # 轉為以 hostname 為 key 的字典
-    out_map = {r["hostname"]: r for r in results}
     return out_map, total_elapsed

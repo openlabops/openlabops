@@ -25,8 +25,8 @@ all
     │
     ├── 2. subnets (網路拓撲與服務網段群組)
     │   ├── service_lan    # 192.168.1.0/24 (核心伺服器、開發機、儲存與虛擬化底座)
-    │   ├── wg_lan         # 192.168.1.0/24 (WireGuard 管理工作站與端點客戶端)
-    │   ├── openlab_mesh        # 192.168.1.0/24 (雲端網狀互聯節點)
+    │   ├── wg_lan         # 10.150.0.0/24 (WireGuard 管理工作站與端點客戶端)
+    │   ├── openlab_mesh        # 10.140.0.0/24 (雲端網狀互聯節點)
     │   └── subnet_cloud   # 雲端公網節點
     │
     ├── 3. capabilities (節點運行能力群組)
@@ -92,5 +92,5 @@ all
   - 限制來自 `service_lan`、`user_lan` 及 `openlab_mesh`。
   - 嚴禁外部/雲端跨網網段反向連回內網。
 * **個人端點金鑰 (`$hostname.key`)**：
-  - 僅允許透過 WireGuard 管理網段 (`wg_lan`: `192.168.1.0/24`) 接入，且僅能登入 `labadmin` 帳號。
+  - 僅允許透過 WireGuard 管理網段 (`wg_lan`: `10.150.0.0/24`) 接入，且僅能登入 `labadmin` 帳號。
 * **韌體設備例外規則**：

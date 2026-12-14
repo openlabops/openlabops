@@ -99,9 +99,9 @@ flowchart TD
     git: "git.key"
   
   # 動態輪替注入參數 (Extra Vars)
-  allowed_subnets: "192.168.1.0/24"
-  old_key_path: "/tmp/ssh_rotation/lab.pub.old"
-  new_key_path: "/tmp/ssh_rotation/lab.pub"
+  allowed_subnets: "192.168.1.0/24,10.150.0.0/24"
+  old_key_path: "/tmp/ssh_rotation/ansible.pub.old"
+  new_key_path: "/tmp/ssh_rotation/ansible.pub"
   ```
 
 ### 3.3 伺服器基線與帳號權限領域 (Baseline & Provisioning)
@@ -146,7 +146,7 @@ flowchart TD
   # Extra Vars 控制項:
   target_servers: "servers,hypervisors"
   configs_docs_dir: "/home/labadmin/openlab-configs/node-information"
-  private_vault_dir: "/home/labadmin/Private-Vault/80_Raw_Data/Homelab/Node Information"
+  private_vault_dir: "/home/labadmin/Knowledge-Base/Nodes"
   ```
 
 ---

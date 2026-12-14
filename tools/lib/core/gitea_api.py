@@ -147,21 +147,39 @@ def get_run_detail(run_id: int, action_repo: str = None, owner: str = None) -> d
         return {}
 
 
+def _candidate_action_repos(action_repo: str = None, owner: str = None) -> list:
+    """建立候選 Actions 倉庫清單，解決預設 ACTION_REPO 未指向 workflows 倉庫時之查詢失敗"""
+    r_owner, target_repo = _resolve_owner_repo(action_repo, owner)
+    if action_repo:
+        return [(r_owner, target_repo)]
+    prefix = get_cluster_name().lower()
+    candidates = [target_repo, f"{prefix}-workflows", f"{prefix}-actions", f"{prefix}-ops"]
+    seen = set()
+    result = []
+    for repo in candidates:
+        if repo and repo not in seen:
+            seen.add(repo)
+            result.append((r_owner, repo))
+    return result
+
+
 def get_run_jobs(run_id: int, action_repo: str = None, owner: str = None) -> list:
     """取得特定 Action Run 下的所有 Jobs 清單"""
     token = load_gitea_token()
     if not token:
         return []
-    r_owner, target_repo = _resolve_owner_repo(action_repo, owner)
-    url = f"{GITEA_URL}/api/v1/repos/{r_owner}/{target_repo}/actions/runs/{run_id}/jobs"
-    req = urllib.request.Request(url, headers={"Authorization": f"token {token}", "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            if resp.status == 200:
-                data = json.loads(resp.read().decode("utf-8"))
-                return data.get("jobs", [])
-    except Exception:
-        pass
+    for r_owner, target_repo in _candidate_action_repos(action_repo, owner):
+        url = f"{GITEA_URL}/api/v1/repos/{r_owner}/{target_repo}/actions/runs/{run_id}/jobs"
+        req = urllib.request.Request(url, headers={"Authorization": f"token {token}", "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    jobs = data.get("jobs", [])
+                    if jobs:
+                        return jobs
+        except Exception:
+            pass
     return []
 
 
@@ -170,15 +188,15 @@ def get_job_logs(job_id: int, action_repo: str = None, owner: str = None) -> str
     token = load_gitea_token()
     if not token:
         return ""
-    r_owner, target_repo = _resolve_owner_repo(action_repo, owner)
-    url = f"{GITEA_URL}/api/v1/repos/{r_owner}/{target_repo}/actions/jobs/{job_id}/logs"
-    req = urllib.request.Request(url, headers={"Authorization": f"token {token}"})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            if resp.status == 200:
-                return resp.read().decode("utf-8", errors="ignore")
-    except Exception:
-        pass
+    for r_owner, target_repo in _candidate_action_repos(action_repo, owner):
+        url = f"{GITEA_URL}/api/v1/repos/{r_owner}/{target_repo}/actions/jobs/{job_id}/logs"
+        req = urllib.request.Request(url, headers={"Authorization": f"token {token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status == 200:
+                    return resp.read().decode("utf-8", errors="ignore")
+        except Exception:
+            pass
     return ""
 
 
@@ -265,12 +283,81 @@ def display_run_error_feedback(run_id: int, action_repo: str = None, owner: str 
     ui_divider()
 
 
+_FED_DRIFT_CHECKED = False
+
+
+def check_federation_version_drift(silent_if_synced: bool = True) -> dict:
+    """
+    比對母體倉庫 (openlabops) 與下游聯邦倉庫 (operations / workflows) 之 VERSION 差異，
+    若下游版本落後則輸出提醒建議執行 `lab-tools sync-repos`。
+    """
+    global _FED_DRIFT_CHECKED
+    if _FED_DRIFT_CHECKED:
+        return {}
+    _FED_DRIFT_CHECKED = True
+
+    try:
+        from core.version import compare_versions
+        prefix = get_cluster_prefix()
+        org_owner = get_repo_owner()
+        src_ver = ""
+        for s_owner, s_repo in ((org_owner, f"{prefix}-ops"), ("labadmin", f"{prefix}-ops"), (org_owner, "openlabops")):
+            raw = fetch_repo_raw(s_repo, "VERSION", owner=s_owner)
+            if raw and raw.strip():
+                src_ver = raw.strip()
+                break
+        if not src_ver:
+            return {}
+
+        ops_repo = get_repo_name("operations") or f"{prefix}-operations"
+        wf_repo = get_repo_name("workflows") or f"{prefix}-workflows"
+        if wf_repo in ("openlabops", "openlabops"):
+            wf_repo = f"{prefix}-workflows"
+        if ops_repo in ("openlabops", "openlabops"):
+            ops_repo = f"{prefix}-operations"
+
+        token = load_gitea_token()
+        behind = []
+        details = {"source": src_ver}
+        for rname in (ops_repo, wf_repo):
+            # 先確認下游倉庫存在，避免對未建立之倉庫發出誤報
+            repo_exists = False
+            try:
+                req = urllib.request.Request(
+                    f"{GITEA_URL}/api/v1/repos/{org_owner}/{rname}",
+                    headers={"Authorization": f"token {token}", "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    repo_exists = (resp.status == 200)
+            except Exception:
+                repo_exists = False
+            if not repo_exists:
+                continue
+
+            r_ver = (fetch_repo_raw(rname, "VERSION", owner=org_owner) or "").strip()
+            details[rname] = r_ver or "未標記"
+            if not r_ver or compare_versions(src_ver, r_ver) > 0:
+                behind.append(f"{rname}: {r_ver or '未標記'}")
+
+        if behind:
+            ui_warn(
+                f"偵測到下游聯邦倉庫版本落後母體 (source v{src_ver} vs {', '.join(behind)})，"
+                f"建議執行 'lab-tools sync-repos' 同步更新！"
+            )
+        elif not silent_if_synced:
+            ui_info(f"聯邦倉庫版本與母體一致 (v{src_ver})")
+        return details
+    except Exception:
+        return {}
+
+
 def gitea_dispatch(
     workflow_file: str,
     payload: dict = None,
     action_repo: str = None,
     wait: bool = True,
-    timeout: int = 180
+    timeout: int = 180,
+    quiet: bool = False
 ) -> bool:
     """
     呼叫 Gitea Workflow Dispatch API，預設即時追蹤執行狀態 (wait=True)。
@@ -284,6 +371,9 @@ def gitea_dispatch(
     token = load_gitea_token()
     if not token:
         return False
+
+    if workflow_file != "fetch-node-inventory.yml":
+        check_federation_version_drift()
 
     # 1. 動態讀取由 lab-init 收集並落地於 Manifest / Config 之站點與組織參數
     org_owner = get_repo_owner()
@@ -341,7 +431,8 @@ def gitea_dispatch(
                 for wf in wf_candidates:
                     add_candidate(o, r, ref_name, wf)
 
-    ui_info(f"正在向 Gitea 派發工作流: {workflow_file}...")
+    if not quiet:
+        ui_info(f"正在向 Gitea 派發工作流: {workflow_file}...")
 
     dispatch_ok = False
     last_err = ""
@@ -382,7 +473,7 @@ def gitea_dispatch(
                     winning_wf = c_wf
                     target_repo = c_repo
                     pre_latest_id = pre_runs_cache.get((c_owner, c_repo), 0)
-                    if (c_owner, c_repo) != (org_owner, target_repo) or c_wf != workflow_file or c_ref != primary_ref:
+                    if not quiet and ((c_owner, c_repo) != (org_owner, target_repo) or c_wf != workflow_file or c_ref != primary_ref):
                         ui_info(f"（已自動對齊目標: {c_owner}/{c_repo}@{c_ref}，工作流: {c_wf}）")
                     break
         except urllib.error.HTTPError as e:
@@ -414,21 +505,25 @@ def gitea_dispatch(
             ui_error(f"最後回傳: {last_err}")
         return False
 
-    ui_success(f"成功觸發工作流: {winning_wf}！")
+    if not quiet:
+        ui_success(f"成功觸發工作流: {winning_wf}！")
 
     if not wait:
-        ui_info("（非阻塞模式，Gitea Runner 正在背景執行任務）")
+        if not quiet:
+            ui_info("（非阻塞模式，Gitea Runner 正在背景執行任務）")
         return True
 
     # 2. 等待並鎖定剛派發的 Run ID
-    ui_info("⏳ 正在等待 Gitea Runner 接單排程...")
+    if not quiet:
+        ui_info("⏳ 正在等待 Gitea Runner 接單排程...")
     target_run_id = None
     for _ in range(15):  # 最多約 18 秒探測新任務生成
         time.sleep(1.2)
         try:
-            current_runs = get_action_runs(winning_repo, owner=winning_owner, page=1, limit=5, silent=True).get("workflow_runs", [])
+            current_runs = get_action_runs(winning_repo, owner=winning_owner, page=1, limit=10, silent=True).get("workflow_runs", [])
             for r in current_runs:
-                if r.get("id", 0) > pre_latest_id:
+                r_path = str(r.get("path", "")).split("@")[0]
+                if r.get("id", 0) > pre_latest_id and (not r_path or r_path == winning_wf):
                     target_run_id = r.get("id")
                     break
         except Exception:
@@ -441,7 +536,8 @@ def gitea_dispatch(
         ui_info("可透過 `lab-tools` 選項查看 Gitea Actions 歷史紀錄。")
         return True
 
-    ui_info(f"偵測到 Action Run #{target_run_id} 已啟動，開始追蹤執行狀態...")
+    if not quiet:
+        ui_info(f"偵測到 Action Run #{target_run_id} 已啟動，開始追蹤執行狀態...")
     _last_dispatch_info.clear()
     _last_dispatch_info.update({"owner": winning_owner, "repo": winning_repo, "run_id": target_run_id})
 
@@ -455,12 +551,14 @@ def gitea_dispatch(
 
         elapsed = int(time.time() - start_time)
         if status != last_status:
-            ui_info(f"Action Run #{target_run_id} 當前狀態: [{status.upper()}] (已耗時 {elapsed}s)")
+            if not quiet:
+                ui_info(f"Action Run #{target_run_id} 當前狀態: [{status.upper()}] (已耗時 {elapsed}s)")
             last_status = status
 
         if status == "completed":
             if conclusion == "success":
-                ui_success(f"🎉 Gitea Action Run #{target_run_id} 執行成功！(總耗時: {elapsed}s)")
+                if not quiet:
+                    ui_success(f"🎉 Gitea Action Run #{target_run_id} 執行成功！(總耗時: {elapsed}s)")
                 return True
             else:
                 ui_error(f"❌ Gitea Action Run #{target_run_id} 執行失敗！結論: [{conclusion.upper()}] (總耗時: {elapsed}s)")
@@ -534,10 +632,12 @@ def fetch_remote_node_facts() -> tuple:
     except Exception:
         return [], "", False
 
+    all_nodes = []
     configs_repo = get_repo_name("configs")
     if configs_repo:
         entries = list_repo_contents(configs_repo, "node-information")
         if isinstance(entries, list):
+            cnt_before = len(all_nodes)
             for entry in entries:
                 name = entry.get("name", "") if isinstance(entry, dict) else ""
                 if name.startswith("node_") and name.endswith(".json"):
@@ -545,11 +645,12 @@ def fetch_remote_node_facts() -> tuple:
                     if raw:
                         try:
                             data = json.loads(raw)
-                            h = data.get("hostname") or name[5:-5]
-                            nodes_by_host[h] = data
+                            if isinstance(data, dict):
+                                data.setdefault("hostname", name[5:-5])
+                                all_nodes.append(data)
                         except Exception:
                             continue
-            if nodes_by_host:
+            if len(all_nodes) > cnt_before:
                 sources.append(f"{configs_repo}/node-information")
 
     ops_repo = get_repo_name("operations")
@@ -561,25 +662,26 @@ def fetch_remote_node_facts() -> tuple:
                 name = entry.get("name", "") if isinstance(entry, dict) else ""
                 if name.endswith(".json") and name != "current.json":
                     h = name[:-5]
-                    if h not in nodes_by_host:
-                        raw = fetch_repo_raw(ops_repo, f"conf/nodes/{name}")
-                        if raw:
-                            try:
-                                data = json.loads(raw)
-                                nodes_by_host[data.get("hostname", h)] = data
+                    raw = fetch_repo_raw(ops_repo, f"conf/nodes/{name}")
+                    if raw:
+                        try:
+                            data = json.loads(raw)
+                            if isinstance(data, dict):
+                                data.setdefault("hostname", h)
+                                all_nodes.append(data)
                                 added_ops = True
-                            except Exception:
-                                continue
+                        except Exception:
+                            continue
             if added_ops:
                 sources.append(f"{ops_repo}/conf/nodes")
 
-    if not nodes_by_host:
+    if not all_nodes:
         runner_nodes, runner_src = fetch_node_facts_via_runner()
         if runner_nodes is None:
             return [], "runner-timeout", False
-        return runner_nodes, runner_src, is_online
+        return _dedupe_node_facts(runner_nodes), runner_src, is_online
 
-    return list(nodes_by_host.values()), ", ".join(sources), is_online
+    return _dedupe_node_facts(all_nodes), ", ".join(sources), is_online
 
 
 def fetch_node_facts_via_runner(timeout: int = 90) -> tuple:
@@ -587,7 +689,7 @@ def fetch_node_facts_via_runner(timeout: int = 90) -> tuple:
     透過 ci-bot 派發 fetch-node-inventory.yml，由 Gitea Act Runner 檢出 configs/operations
     並自 Job Log 邊界標記擷取最新節點事實 JSON 陣列（維持 ci-bot RBAC 隔離）。
     """
-    ok = gitea_dispatch("fetch-node-inventory.yml", payload={"ref": "main"}, wait=True, timeout=timeout)
+    ok = gitea_dispatch("fetch-node-inventory.yml", payload={"ref": "main"}, wait=True, timeout=timeout, quiet=True)
     if not ok:
         return None, ""
 
@@ -739,18 +841,29 @@ def _write_node_cache(nodes: list, source_label: str, marker: str):
 
 
 def _dedupe_node_facts(nodes: list) -> list:
-    """依短主機名去重節點清單，優先保留含完整硬體/金鑰資訊之紀錄"""
+    """依正規化主機名與 IP 合併去重節點清單，保留分類與硬體/金鑰資訊"""
+    from core.config import _norm_host_key, _extract_node_ip, _is_valid_ip, _merge_node_records, _build_manifest_meta_maps
+    meta_by_key, meta_by_ip = _build_manifest_meta_maps()
     dedup = {}
-    for n in nodes:
+    ip_to_key = {}
+    for n in nodes or []:
         if not isinstance(n, dict):
             continue
         h = str(n.get("hostname", "")).strip()
         if not h:
             continue
-        sk = h.split(".")[0].lower()
-        prev = dedup.get(sk)
-        if prev is None or (n.get("hardware") and not prev.get("hardware")) or (n.get("authorized_keys") and not prev.get("authorized_keys")):
-            dedup[sk] = n
+        sk = _norm_host_key(h)
+        m_meta = meta_by_key.get(sk)
+        nip = _extract_node_ip(n, m_meta)
+        if not m_meta and _is_valid_ip(nip):
+            m_meta = meta_by_ip.get(nip)
+        canon = _norm_host_key(m_meta["manifest_name"]) if m_meta and m_meta.get("manifest_name") else sk
+        if _is_valid_ip(nip) and nip in ip_to_key:
+            canon = ip_to_key[nip]
+        prev = dedup.get(canon)
+        dedup[canon] = _merge_node_records(prev, n) if prev is not None else dict(n)
+        if _is_valid_ip(nip):
+            ip_to_key[nip] = canon
     return list(dedup.values())
 
 

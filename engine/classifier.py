@@ -127,7 +127,7 @@ def detect_node_type_and_category(hname, ip, data=None, manifest_meta=None):
         }
 
     # 4. 個人管理工作站 / 非常態在線桌面 (Desktops, always_online: False)
-    if m_cat == "desktop" or ip.startswith("192.168.1."):
+    if m_cat == "desktop":
         return {
             "node_category": "desktop",
             "always_online": False,
@@ -159,7 +159,7 @@ def detect_node_type_and_category(hname, ip, data=None, manifest_meta=None):
             "os_family": "PhotonOS",
             "distribution": existing_dist or "VMware Photon OS"
         }
-    if m_sub in ("oci") or "oracle" in os_str:
+    if m_sub in ("cloud", "remote") or "oracle" in os_str:
         return {
             "node_category": "server",
             "always_online": True,

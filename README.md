@@ -145,7 +145,7 @@ lab-node remove node-hostname
 ## 💬 Community & Maintenance Philosophy
 
 * **Built with Google Antigravity (AGY) Vibe Coding**: OpenLabOps is co-authored through structured human-AI Vibe Coding using **Google Antigravity (AGY)**. By pairing a machine-enforced engineering contract (`AGENTS.md`), immutable `schema/*.cue` invariants, and a Spec-First workflow, AI agents iterate rapidly on code while staying strictly bounded. Read more in the **[AI Collaboration & SRE Methodology Wiki](https://openlabops.github.io/openlabops/methodology)**.
-* **AI-Ready SRE Boundaries (`AGY-Remote`)**: The 4-repo blast-radius isolation, zero-plaintext-key design, and non-interactive CLI flags (`lab-status --json`, `lab-tools --plain`, `lab-init --with-remote-dev`) allow `AGY-Remote` agents to safely participate in daily SRE diagnostics and GitOps workflow dispatch without risking credential leakage or lockout.
+* **AI-Ready SRE Boundaries**: The 4-repo blast-radius isolation, zero-plaintext-key design, and non-interactive CLI flags (`lab-status --json`, `lab-tools --plain`) allow AI SRE agents to safely participate in daily diagnostics and GitOps workflow dispatch without risking credential leakage or lockout.
 * **Discussions Only**: GitHub Issues and Pull Requests are disabled. If you have questions, ideas, or feedback, join the **GitHub Discussions**.
 * **Fork-Friendly**: OpenLabOps is built to be a strong foundation for private homelabs. You are warmly encouraged to **fork this repository** and customize the manifests, playbooks, and TUI to match your exact hardware and network setup.
 * **AS IS**: Provided without warranties or commercial SLAs (Apache 2.0).

@@ -33,7 +33,7 @@ jobs:
         with:
           playbook: 'playbooks/sync-package-inventory.yml'
           target_hosts: ${{ inputs.target_hosts }}
-          extra_vars: "apply_sync=${{ inputs.apply_sync }}"
+          extra_vars: "auto_sync=${{ inputs.apply_sync }} apply_sync=${{ inputs.apply_sync }}"
           key_name: 'ansible.key'
           gitea_host: ${{ vars.GIT_HOST || 'gitea.lab' }}
           org_name: ${{ vars.ORG_NAME || 'OpenLabOps' }}

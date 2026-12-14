@@ -208,12 +208,14 @@
         - { src: "{{ tools_install_dir }}/bin/lab-backup", dest: "lab-backup" }
         - { src: "{{ tools_install_dir }}/bin/lab-upgrade", dest: "lab-upgrade" }
         - { src: "{{ tools_install_dir }}/bin/lab-boot-sync", dest: "lab-boot-sync" }
+        - { src: "{{ tools_install_dir }}/bin/lab-git-watch", dest: "lab-git-watch" }
         - { src: "{{ tools_install_dir }}/bin/lab-man", dest: "lab-man" }
         - { src: "{{ tools_install_dir }}/bin/sync-ops-tools", dest: "sync-ops-tools" }
         - { src: "{{ tools_install_dir }}/bin/sync-ssh-config", dest: "sync-ssh-config" }
         - { src: "{{ tools_install_dir }}/bin/sync-ssh-keys", dest: "sync-ssh-keys" }
         - { src: "{{ tools_install_dir }}/bin/generate-host-ssh-key", dest: "generate-host-ssh-key" }
         - { src: "{{ tools_install_dir }}/bin/revoke-host-ssh-key", dest: "revoke-host-ssh-key" }
+        - { src: "{{ tools_install_dir }}/bin/clean-authorized-keys", dest: "clean-authorized-keys" }
         - { src: "{{ tools_install_dir }}/bin/render-node-doc", dest: "render-node-doc" }
 
     - name: 部署開機金鑰自癒服務單元 (/etc/systemd/system/lab-boot-sync.service)

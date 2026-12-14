@@ -13,15 +13,15 @@
 
   vars:
     target_account: "{{ target_user | default(admin_user | default('labadmin')) }}"
-    ansible_account: "{{ ansible_service_user | default(cluster.ansible_user | default('lab')) if cluster is defined else (ansible_service_user | default('lab')) }}"
+    ansible_account: "{{ ansible_service_user | default(cluster.ansible_user | default('ansible')) if cluster is defined else (ansible_service_user | default('ansible')) }}"
     deploy_client_keys: "{{ (client_keys | default('true')) | bool }}"
     deploy_user_keys: "{{ (user_keys | default(client_keys | default('true'))) | bool }}"
     deploy_git_keys: "{{ (git_keys | default('true')) | bool }}"
     deploy_authorized_keys: "{{ (authorized_keys | default(auth_keys | default('true'))) | bool }}"
     deploy_ssh_config: "{{ (ssh_config | default('true')) | bool }}"
     ssh_profile: "{{ profile | default(cluster.name | lower if cluster is defined else 'openlab') }}"
-    user_pub_filename: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'openlab.pub' }}"
-    ansible_pub_filename: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'lab.pub' }}"
+    user_pub_filename: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'id_user.pub' }}"
+    ansible_pub_filename: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'ansible.pub' }}"
 
     control_secrets_candidates:
       - "{{ custom_secrets_dir | default('/nonexistent') }}"
@@ -35,15 +35,15 @@
 
     dev_only_key_names:
       - "{{ (keys.ansible | default('ansible.key')) if keys is defined else 'ansible.key' }}"
-      - "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'lab.pub' }}"
+      - "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'ansible.pub' }}"
 
     user_key_names:
       - "{{ (keys.user | default('id_user.key')) if keys is defined else 'id_user.key' }}"
-      - "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'openlab.pub' }}"
+      - "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'id_user.pub' }}"
 
     git_key_names:
       - "{{ (keys.git | default('git.key')) if keys is defined else 'git.key' }}"
-      - "{{ (keys.git | regex_replace('\\.key$', '.pub')) if keys is defined and keys.git is defined else 'git-openlab.pub' }}"
+      - "{{ (keys.git | regex_replace('\\.key$', '.pub')) if keys is defined and keys.git is defined else 'git.pub' }}"
 
   tasks:
     # --------------------------------------------------------------------------
@@ -106,7 +106,7 @@
         user: "{{ target_account }}"
         state: present
         key: "{{ openlab_pub_b64.content | b64decode | trim }}"
-        key_options: "{{ user_key_options | default('from=\"192.168.1.0/24\"') }}"
+        key_options: "{{ user_key_options | default('from=\"192.168.1.0/24,192.168.2.0/24\"') }}"
         comment: "openlab-master"
       when: target_user_check.rc == 0 and deploy_authorized_keys and openlab_pub_b64.content is defined
 

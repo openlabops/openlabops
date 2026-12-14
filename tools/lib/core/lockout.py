@@ -94,7 +94,7 @@ def check_lockout_status() -> tuple:
     """
     prefix = get_cluster_state_prefix()
     flag = get_lockout_override_flag()
-    if os.environ.get(flag) == "1" or os.environ.get("OPENOPENLAB_BYPASS_LOCKOUT") == "1":
+    if os.environ.get(flag) == "1" or os.environ.get("OPENLAB_BYPASS_LOCKOUT") == "1":
         return False, "Bypassed via environment flag."
 
     if not is_node_intermittent():

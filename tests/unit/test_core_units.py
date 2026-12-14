@@ -95,7 +95,7 @@ class TestYAMLAndManifestParser(unittest.TestCase):
             _, targets_all = parse_day0_manifest(
                 prod_manifest, skip_appliances=False, skip_endpoints=False
             )
-            self.assertEqual(len(targets_all), 16)
+            self.assertEqual(len(targets_all), 15)
         else:
             self.assertTrue(len(targets_filtered) > 0, "OpenLab must parse at least one host")
 
@@ -454,7 +454,7 @@ class TestArchitecturalInvariants(unittest.TestCase):
         if IS_OPENLAB:
             self.assertIn("ansible_key_options: 'from=\"192.168.1.0/24\"'", gv_content, "ansible_key_options MUST restrict ansible.pub to 192.168.1.0/24")
         else:
-            self.assertIn("ansible_key_options: 'from=\"192.168.1.0/24\"'", gv_content, "ansible_key_options MUST restrict lab.pub strictly to service_lan (192.168.1.0/24)")
+            self.assertIn("ansible_key_options: 'from=\"192.168.1.0/24\"'", gv_content, "ansible_key_options MUST restrict ansible.pub strictly to service_lan (192.168.1.0/24)")
 
         gv_tpl_path = REPO_ROOT / "templates" / "ansible" / "group_vars_all.yml.j2"
         gv_tpl_content = gv_tpl_path.read_text(encoding="utf-8")
@@ -495,8 +495,9 @@ class TestArchitecturalInvariants(unittest.TestCase):
 
     def test_local_connectivity_probe_logic(self):
         from lab_tools import run_local_connectivity_test
-        # Mock empty snapshot to verify clean exit without NameError or crash
-        with mock.patch("lab_node.get_current_snapshot", return_value=[]):
+        # Mock empty snapshot & targets to verify clean exit without NameError or crash
+        with mock.patch("lab_node.get_current_snapshot", return_value=[]), \
+             mock.patch("core.config.get_cluster_targets", return_value=[]):
             res = run_local_connectivity_test()
             self.assertTrue(res)
 
@@ -655,6 +656,192 @@ class TestInternationalizationAndLanguageSelection(unittest.TestCase):
             self.assertEqual(len(summary["hold_items"]), 1)
             self.assertEqual(len(summary["behind_items"]), 1)
             self.assertEqual(summary["synced_count"], 1)
+
+    def test_compiler_eval_else_not_and_bool(self):
+        from engine.compiler import _eval_condition, _stdlib_render_j2
+        ctx = {"flag": False, "enabled": True}
+        self.assertTrue(_eval_condition("true", ctx))
+        self.assertFalse(_eval_condition("false", ctx))
+        self.assertTrue(_eval_condition("not flag", ctx))
+        self.assertFalse(_eval_condition("not enabled", ctx))
+        rendered = _stdlib_render_j2("{% if flag %}YES{% else %}NO{% endif %}", ctx)
+        self.assertEqual(rendered, "NO")
+
+    def test_yaml_parser_nested_list_dict_and_quoted_hash(self):
+        from tools.lib.core.yaml_parser import parse_yaml_text
+        raw = (
+            "title: \"Hello # World\" # trailing comment\n"
+            "items:\n"
+            "  - nested:\n"
+            "      a: 1\n"
+            "      b: two\n"
+            "    sibling: ok\n"
+        )
+        parsed = parse_yaml_text(raw)
+        self.assertEqual(parsed["title"], "Hello # World")
+        self.assertEqual(parsed["items"][0]["nested"], {"a": 1, "b": "two"})
+        self.assertEqual(parsed["items"][0]["sibling"], "ok")
+
+    def test_classifier_flat_lan_server_not_desktop_or_oracle(self):
+        from engine.classifier import detect_node_type_and_category
+        res = detect_node_type_and_category(
+            "app01",
+            "192.168.1.50",
+            {"os": "Debian GNU/Linux 12", "os_family": "Debian"},
+            {},
+        )
+        self.assertEqual(res["node_category"], "server")
+        self.assertTrue(res["always_online"])
+        self.assertEqual(res["os_family"], "Debian")
+
+    def test_sync_ssh_keys_security_and_permissions(self):
+        import stat
+        import tempfile
+        from unittest.mock import patch
+        from tools.lib import sync_ssh_keys
+
+        with self.assertRaises(ValueError):
+            sync_ssh_keys._validate_key_name("../etc/passwd")
+        with self.assertRaises(ValueError):
+            sync_ssh_keys._validate_key_name("foo/bar.key")
+
+        with tempfile.TemporaryDirectory(prefix="ssh-sync-test-") as tmp:
+            tmp_ssh = Path(tmp) / "ssh"
+            with patch.object(sync_ssh_keys, "SSH_DIR", str(tmp_ssh)), \
+                 patch.object(sync_ssh_keys, "LOCAL_SECRETS_DIR", ""), \
+                 patch.object(sync_ssh_keys, "fetch_remote_key_content", return_value="PRIVATE_KEY_BODY\n"):
+                ok = sync_ssh_keys.sync_ssh_keys(keys=["ansible.key"])
+            self.assertTrue(ok)
+            key_file = tmp_ssh / "ansible.key"
+            self.assertTrue(key_file.exists())
+            self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+
+    def test_rotate_ansible_workflow_persists_before_removing_old_key(self):
+        wf_path = REPO_ROOT / "workflows" / ".gitea" / "workflows" / "rotate-ansible-keys.yml"
+        if not wf_path.exists():
+            self.skipTest("rotate-ansible-keys.yml not present")
+        wf_txt = wf_path.read_text(encoding="utf-8")
+        idx_add = wf_txt.find("add_new_key")
+        idx_verify = wf_txt.find("verify_new_key")
+        idx_push = wf_txt.find("git-sync-commit")
+        idx_remove = wf_txt.find("remove_old_key")
+        idx_deploy = wf_txt.find("deploy-node-ssh-keys.yml")
+        self.assertTrue(0 < idx_add < idx_verify < idx_push < idx_remove < idx_deploy,
+                        "Key rotation MUST persist new key to secrets before removing old key!")
+        # Stage 5 must re-apply setup-ssh-auth or pass ansible_ssh_private_key_file
+        stage5_slice = wf_txt[idx_remove:idx_deploy]
+        self.assertIn("setup-ssh-auth", stage5_slice)
+
+    def test_bootstrap_probe_and_lang_json_integrity(self):
+        import subprocess
+        bp = REPO_ROOT / "engine" / "bootstrap_probe.sh"
+        res = subprocess.run(["bash", "-n", str(bp)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        if IS_OPENLAB:
+            bp_txt = bp.read_text(encoding="utf-8")
+            self.assertNotIn("pw useradd", bp_txt)
+
+        # Verify zero duplicate keys and 100% key parity across en_US, zh_TW, ja_JP
+        key_sets = {}
+        for loc in ("en_US", "zh_TW", "ja_JP"):
+            p = REPO_ROOT / "lang" / f"{loc}.json"
+            dups = []
+            def _hook(pairs):
+                d = {}
+                for k, v in pairs:
+                    if k in d:
+                        dups.append(k)
+                    d[k] = v
+                return d
+            data = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=_hook)
+            self.assertEqual(dups, [], f"Duplicate keys in {loc}.json: {dups}")
+            flat = set()
+            def _walk(obj, pref=""):
+                for k, v in obj.items():
+                    fk = f"{pref}.{k}" if pref else k
+                    if isinstance(v, dict):
+                        _walk(v, fk)
+                    else:
+                        flat.add(fk)
+            _walk(data)
+            key_sets[loc] = flat
+        self.assertEqual(key_sets["en_US"], key_sets["zh_TW"])
+        self.assertEqual(key_sets["en_US"], key_sets["ja_JP"])
+
+    def test_cmdb_os_classification_and_ip_deduplication(self):
+        from core.config import _extract_node_classification, _extract_node_ip
+        from core.gitea_api import _dedupe_node_facts
+
+        photon_cmdb = {
+            "node_type": "linux",
+            "hostname": "node1",
+            "system": {"os": "VMware Photon OS/Linux"},
+            "network_interfaces": [
+                {"name": "lo", "ips": ["127.0.0.1/8"]},
+                {"name": "eth0", "ips": ["192.168.1.20/24"]},
+            ],
+        }
+        self.assertEqual(_extract_node_classification(photon_cmdb), ("Photon OS", "tdnf", "none"))
+        self.assertEqual(_extract_node_ip(photon_cmdb), "192.168.1.20")
+
+        arch_cmdb = {"node_type": "linux", "hostname": "ws1", "system": {"os": "Arch Linux"}}
+        self.assertEqual(_extract_node_classification(arch_cmdb), ("Arch Linux", "pacman", "none"))
+
+        oracle_cmdb = {"node_type": "linux", "hostname": "cloud1", "system": {"os": "Oracle Linux Server 9.4"}}
+        self.assertEqual(_extract_node_classification(oracle_cmdb), ("Oracle Linux", "dnf", "none"))
+
+        generic_cmdb = {"node_type": "linux", "hostname": "misc1", "system": {"os": "Linux"}}
+        self.assertEqual(_extract_node_classification(generic_cmdb), ("Linux", "generic", "none"))
+
+        merged = _dedupe_node_facts([
+            {
+                "hostname": "virt-host.lab",
+                "network_interfaces": [{"name": "eth0", "ip": "192.168.1.50"}],
+                "system": {"os": "Ubuntu 24.04"},
+            },
+            {
+                "hostname": "kvm",
+                "primary_ip": "192.168.1.50",
+                "os_family": "Ubuntu",
+                "distribution": "Ubuntu 24.04",
+            },
+        ])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["primary_ip"], "192.168.1.50")
+        self.assertIn("system", merged[0])
+
+    def test_live_probe_updates_os_and_package_manager(self):
+        import subprocess
+        from unittest.mock import patch
+        from core import live_probe
+
+        payload = json.dumps({
+            "keys": [],
+            "upg_count": 2,
+            "upg_samples": ["curl", "git"],
+            "reboot_required": False,
+            "reboot_reason": "",
+            "git_repos": [],
+            "os": "Photon OS",
+            "package_manager": "tdnf",
+            "fu_count": 0,
+            "fu_sample": "",
+        })
+        fake_res = subprocess.CompletedProcess(args=["ssh"], returncode=0, stdout=payload, stderr="")
+        target = {
+            "name": "node1",
+            "host": "192.168.1.20",
+            "os": "Linux",
+            "mgr": "generic",
+            "ssh_target": "-i ~/.ssh/ansible.key ansible@192.168.1.20",
+        }
+        with patch.object(live_probe.subprocess, "run", return_value=fake_res):
+            res = live_probe.probe_single_node(target)
+        self.assertEqual(res["status"], "ONLINE")
+        self.assertEqual(res["os"], "Photon OS")
+        self.assertEqual(res["package_manager"], "tdnf")
+        self.assertEqual(res["upg_count"], 2)
+
 
 
 if __name__ == "__main__":

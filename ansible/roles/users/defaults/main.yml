@@ -7,7 +7,7 @@ users_default_shell: "{{ '/bin/sh' if (os_family | default('')) == 'BSD' or (ans
 users_secrets_dir: "{{ custom_secrets_dir | default(lookup('env', 'HOME') + '/openlab-secrets') }}"
 
 # 系統標準帳號名稱 (完全參數化，支援外部全域覆寫)
-users_automation_account: "{{ automation_user | default(ansible_user | default('lab')) }}"
+users_automation_account: "{{ automation_user | default(ansible_user | default('ansible')) }}"
 users_admin_account: "{{ admin_user | default('labadmin') }}"
 users_admin_pub_key_name: "{{ admin_pub_key_name | default('openlab') }}"
 
@@ -29,4 +29,4 @@ users_list:
     sudoers_rule: "{{ users_admin_account }} ALL=(ALL) ALL"
     pub_key_content: ""
     pub_key_path: "{{ users_secrets_dir }}/ssh-key/{{ users_admin_pub_key_name }}.pub"
-    key_options: "{{ user_key_options | default('from=\"192.168.1.0/24\"') }}"
+    key_options: "{{ user_key_options | default('from=\"192.168.1.0/24,192.168.2.0/24\"') }}"

@@ -57,7 +57,10 @@ def ui_confirm(prompt: Optional[str] = None, default: str = "n") -> bool:
     if prompt is None:
         prompt = t("common.confirm_prompt", "確定要繼續嗎？")
 
-    if default.lower() in ("y", "yes"):
+    stripped_prompt = prompt.rstrip()
+    if stripped_prompt.endswith("[y/N]:") or stripped_prompt.endswith("[Y/n]:") or stripped_prompt.endswith("(y/N):") or stripped_prompt.endswith("(Y/n):"):
+        prompt_str = f"{stripped_prompt} "
+    elif default.lower() in ("y", "yes"):
         prompt_str = f"{prompt} [Y/n]: "
     else:
         prompt_str = f"{prompt} [y/N]: "

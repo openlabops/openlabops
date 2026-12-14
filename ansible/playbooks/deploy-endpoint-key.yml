@@ -11,7 +11,7 @@
   vars:
     endpoint_name: "{{ endpoint | default('workstation') }}"
     endpoint_user: "{{ target_user | default(admin_user | default('labadmin')) }}"
-    endpoint_key_options: "{{ key_options | default('from=\"192.168.1.0/24\"') }}"
+    endpoint_key_options: "{{ key_options | default('from=\"10.150.0.0/24,192.168.1.0/24,10.140.0.0/24\"') }}"
     endpoint_comment: "{{ endpoint_name }}-client"
 
   tasks:

@@ -3,8 +3,10 @@
 # Zero-dependency standard library loader for tools.config.json
 
 import os
+import re
 import sys
 import json
+import ipaddress
 from pathlib import Path
 
 LIB_CORE_DIR = Path(__file__).resolve().parent
@@ -409,34 +411,199 @@ def _resolve_target_key_path(login_user: str) -> str:
     return f"~/.ssh/{key_name}"
 
 
+def _norm_host_key(name: str) -> str:
+    return str(name or "").strip().split(".")[0].lower().replace("_", "-")
+
+
+def _is_valid_ip(val: str) -> bool:
+    if not val or not isinstance(val, str):
+        return False
+    try:
+        ipaddress.ip_address(val.strip())
+        return True
+    except ValueError:
+        return False
+
+
+def _extract_node_ip(n: dict, manifest_meta: dict = None) -> str:
+    """從 CMDB 節點事實、Manifest 或網卡清單提取主要連線 IP"""
+    for cand in (n.get("primary_ip"), n.get("ansible_host"), (manifest_meta or {}).get("ip")):
+        if cand and str(cand).strip():
+            return str(cand).strip()
+
+    for vmk in n.get("vmkernel") or []:
+        if isinstance(vmk, dict):
+            vip = str(vmk.get("ip", "")).strip()
+            if _is_valid_ip(vip) and not vip.startswith("127."):
+                return vip
+
+    for iface in n.get("network_interfaces") or []:
+        if not isinstance(iface, dict):
+            continue
+        ifname = str(iface.get("name", "")).lower()
+        if ifname == "lo" or ifname.startswith(("docker", "br-", "veth", "virbr")):
+            continue
+        raw_ips = []
+        if iface.get("ip"):
+            raw_ips.append(str(iface["ip"]))
+        for item in iface.get("ips") or []:
+            raw_ips.append(str(item))
+        for raw in raw_ips:
+            cand = raw.split("/")[0].split("(")[0].strip()
+            if _is_valid_ip(cand) and not cand.startswith("127.") and not cand.startswith("172.17."):
+                return cand
+
+    return str(n.get("hostname", "")).strip()
+
+
+def _clean_os_label(raw: str, fallback: str = "Linux") -> str:
+    """將冗長或嵌套的 OS 字串正規化為精簡展示標籤"""
+    s = str(raw or "").strip()
+    if not s or s.lower() == "linux":
+        return fallback
+    low = s.lower()
+    if "photon" in low:
+        return "Photon OS"
+    if "arch" in low:
+        return "Arch Linux"
+    if "oracle" in low:
+        return "Oracle Linux"
+    if "ubuntu" in low:
+        return "Ubuntu"
+    if "debian" in low:
+        return "Debian"
+    if "alpine" in low:
+        return "Alpine Linux"
+    if "rocky" in low:
+        return "Rocky Linux"
+    if "alma" in low:
+        return "AlmaLinux"
+    if "fedora" in low:
+        return "Fedora"
+    if "suse" in low:
+        return "openSUSE"
+    return s
+
+
+def _extract_node_classification(n: dict, manifest_meta: dict = None, static_override: dict = None) -> tuple:
+    """
+    綜合解析節點真實作業系統、套件管理員與設備型號 (os_display, pkg_mgr, app_type)。
+    同時支援精簡 Inventory JSON (os_family/distribution) 與 CMDB 審計 JSON (system.os/node_type) 及 Manifest 群組。
+    """
+    os_fam = str(n.get("os_family", "")).strip()
+    dist = str(n.get("distribution", "")).strip()
+    app_type = str(n.get("appliance_type", "")).strip().lower() or "none"
+    node_type = str(n.get("node_type", "")).strip().lower()
+    sys_info = n.get("system") if isinstance(n.get("system"), dict) else {}
+    sys_os = str(sys_info.get("os", "")).strip()
+    sys_hv = str(sys_info.get("hypervisor", "")).strip()
+    m_sub = str((manifest_meta or {}).get("subgroup", "")).strip().lower()
+    m_kp = str((manifest_meta or {}).get("key_profile", "")).strip().lower()
+    st_os = str((static_override or {}).get("os", "")).strip()
+    st_mgr = str((static_override or {}).get("mgr", "")).strip()
+
+    hint = f"{os_fam} {dist} {sys_os} {sys_hv} {node_type} {m_sub} {st_os}".lower()
+
+    if "photon" in hint or m_sub == "photonos":
+        return ("Photon OS", "tdnf", app_type)
+    if "arch" in hint:
+        return ("Arch Linux", "pacman", app_type)
+    if any(x in hint for x in ("oracle", "rhel", "red hat", "rocky", "alma", "centos", "fedora")) or m_sub in ("oci", "oci_osaka"):
+        lbl = _clean_os_label(dist or sys_os or st_os or os_fam, "Oracle Linux" if m_sub in ("oci", "oci_osaka") else "RHEL")
+        return (lbl, "dnf", app_type)
+    if "alpine" in hint:
+        return ("Alpine Linux", "apk", app_type)
+    if "ubuntu" in hint or "debian" in hint:
+        return (_clean_os_label(dist or sys_os or st_os or os_fam, "Debian"), "apt", app_type)
+    if "suse" in hint:
+        return (_clean_os_label(dist or sys_os or st_os or os_fam, "openSUSE"), "zypper", app_type)
+
+    if st_mgr and st_mgr not in ("apt", "generic"):
+        return (_clean_os_label(dist or sys_os or st_os or os_fam, "Linux"), st_mgr, app_type)
+
+    return (_clean_os_label(dist or sys_os or st_os or os_fam, "Linux"), "generic", app_type)
+
+
+def _merge_node_records(base: dict, incoming: dict) -> dict:
+    """合併同一實體節點的多筆來源紀錄 (保留分類與 CMDB 硬體/網卡資訊)"""
+    merged = dict(base)
+    for k, v in incoming.items():
+        if v is None or v == "" or v == [] or v == {}:
+            continue
+        if k == "hostname":
+            old_h = str(merged.get("hostname", "")).strip()
+            new_h = str(v).strip()
+            if not old_h or ("." in new_h and "." not in old_h) or (len(new_h) > len(old_h) and new_h.lower().startswith(old_h.lower())):
+                merged["hostname"] = new_h
+        elif k == "always_online":
+            if v is False:
+                merged[k] = False
+            elif k not in merged:
+                merged[k] = v
+        elif k not in merged or merged[k] in (None, "", [], {}, "none", "Linux", "linux", "unknown"):
+            merged[k] = v
+        elif isinstance(v, dict) and isinstance(merged.get(k), dict):
+            sub = dict(merged[k])
+            for sk, sv in v.items():
+                if sv not in (None, "", [], {}) and (sk not in sub or sub[sk] in (None, "", [], {})):
+                    sub[sk] = sv
+            merged[k] = sub
+    return merged
+
+
+def _build_manifest_meta_maps() -> tuple:
+    """回傳 (meta_by_key, meta_by_ip) 供節點事實豐富化與 IP 對齊"""
+    meta_by_key = {}
+    meta_by_ip = {}
+    manifest_path = get_manifest_path()
+    if manifest_path and manifest_path.exists():
+        try:
+            from core.yaml_parser import parse_yaml_file, extract_manifest_hosts_metadata
+            meta_map = extract_manifest_hosts_metadata(parse_yaml_file(manifest_path))
+            for hname, m in meta_map.items():
+                rec = dict(m)
+                rec["manifest_name"] = hname
+                meta_by_key[_norm_host_key(hname)] = rec
+                fqdn = str(m.get("hostname_fqdn", "")).strip()
+                if fqdn:
+                    meta_by_key.setdefault(_norm_host_key(fqdn), rec)
+                mip = str(m.get("ip", "")).strip()
+                if mip:
+                    meta_by_ip[mip] = rec
+        except Exception:
+            pass
+    return meta_by_key, meta_by_ip
+
+
 def get_cluster_targets(include_remote_cache: bool = True) -> list:
+    meta_by_key, meta_by_ip = _build_manifest_meta_maps()
     static_targets = load_config().get("cluster_targets", [])
-    if not static_targets:
-        manifest_path = get_manifest_path()
-        if manifest_path and manifest_path.exists():
-            try:
-                from core.yaml_parser import parse_yaml_file, extract_manifest_hosts_metadata
-                meta_map = extract_manifest_hosts_metadata(parse_yaml_file(manifest_path))
-                for hname, m in meta_map.items():
-                    host_ip = m.get("ip") or hname
-                    t_user = m.get("user") or get_ansible_user()
-                    k_name = m.get("key_name")
-                    k_path = f"~/.ssh/{k_name}" if k_name else _resolve_target_key_path(t_user)
-                    static_targets.append({
-                        "name": hname,
-                        "host": host_ip,
-                        "os": "Linux",
-                        "mgr": "generic",
-                        "pkg_manager": "generic",
-                        "role": m.get("category", "server"),
-                        "appliance_type": "none",
-                        "ssh_target": f"-i {k_path} {t_user}@{host_ip}",
-                        "target_user": t_user,
-                        "use_sudo": (t_user != "root"),
-                        "is_local": (hname == "control-node" or host_ip in ("127.0.0.1", "localhost")),
-                    })
-            except Exception:
-                pass
+    if not static_targets and meta_by_key:
+        seen_manifest = set()
+        for m in meta_by_key.values():
+            hname = m.get("manifest_name", "")
+            if not hname or hname in seen_manifest:
+                continue
+            seen_manifest.add(hname)
+            host_ip = m.get("ip") or hname
+            os_lbl, mgr, app_type = _extract_node_classification({}, m)
+            t_user = m.get("user") or get_ansible_user()
+            k_name = m.get("key_name")
+            k_path = f"~/.ssh/{k_name}" if k_name else _resolve_target_key_path(t_user)
+            entry = {
+                "name": hname,
+                "host": host_ip,
+                "os": os_lbl,
+                "mgr": mgr,
+                "pkg_manager": mgr,
+                "role": m.get("category", "server"),
+                "appliance_type": app_type if not is_openlab() else "none",
+                "ssh_target": f"-i {k_path} {t_user}@{host_ip}",
+                "target_user": t_user,
+                "use_sudo": (t_user != "root"),
+                "is_local": (hname == "control-node" or host_ip in ("127.0.0.1", "localhost")),
+            }
+            static_targets.append(entry)
     if not static_targets:
         static_targets = [
             {"name": "control-node", "host": "localhost", "os": "Linux", "mgr": "generic", "is_local": True},
@@ -446,7 +613,8 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
             t_user = st.get("target_user") or get_ansible_user()
             k_path = _resolve_target_key_path(t_user)
             st["ssh_target"] = f"-i {k_path} {t_user}@{st.get('host', st.get('name', 'localhost'))}"
-    static_by_name = {t["name"].split(".")[0].lower(): t for t in static_targets if "name" in t}
+    static_by_name = {_norm_host_key(t["name"]): t for t in static_targets if "name" in t}
+    static_by_ip = {str(t.get("host", "")).strip(): t for t in static_targets if _is_valid_ip(str(t.get("host", "")))}
 
     # 優先自目前專案 conf/nodes/*.json 即時動態載入目標清單，若無則與遠端聯邦快取比對同步
     nodes_dir = TOOLS_ROOT.parent / "conf" / "nodes"
@@ -484,84 +652,80 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
             except Exception:
                 pass
 
-    if node_items:
-        # 依短主機名去重 (避免同時存在 Base 與 base)
+    def _convert_node_items_to_targets(raw_items: list) -> list:
         deduped_items = {}
-        for n in node_items:
+        ip_to_key = {}
+        for n in raw_items:
+            if not isinstance(n, dict):
+                continue
             hname = str(n.get("hostname", "")).strip()
             if not hname:
                 continue
-            sk = hname.split(".")[0].lower()
-            prev = deduped_items.get(sk)
-            if prev is None or (n.get("hardware") and not prev.get("hardware")):
-                deduped_items[sk] = n
+            sk = _norm_host_key(hname)
+            m_meta = meta_by_key.get(sk)
+            raw_ip = _extract_node_ip(n, m_meta)
+            if not m_meta and _is_valid_ip(raw_ip):
+                m_meta = meta_by_ip.get(raw_ip)
+            canon_key = _norm_host_key(m_meta["manifest_name"]) if m_meta and m_meta.get("manifest_name") else sk
+            if _is_valid_ip(raw_ip) and raw_ip in ip_to_key:
+                canon_key = ip_to_key[raw_ip]
+            prev = deduped_items.get(canon_key)
+            deduped_items[canon_key] = _merge_node_records(prev, n) if prev is not None else dict(n)
+            if _is_valid_ip(raw_ip):
+                ip_to_key[raw_ip] = canon_key
 
-        dynamic_targets = []
-        for n in deduped_items.values():
-            if not n.get("always_online", True):
-                continue
-            hname = n.get("hostname", "")
+        targets = []
+        for canon_key, n in deduped_items.items():
+            hname = str(n.get("hostname", "")).strip()
             if not hname:
                 continue
-            lookup_name = hname.replace("_", "-")
-            os_fam = n.get("os_family", "Linux")
-            dist = n.get("distribution", os_fam)
-            app_type = n.get("appliance_type", "none")
-            mgr = "apt"
-            if os_fam == "ArchLinux" or "Arch" in dist:
-                mgr = "pacman"
-            elif os_fam == "PhotonOS" or "Photon" in dist:
-                mgr = "tdnf"
-            elif app_type == "storage":
-                mgr = "firmware"
-            elif app_type == "kvm" or os_fam == "Virtualization":
-                mgr = "esxcli"
-                mgr = "pkg"
-            elif os_fam in ("RHEL", "CentOS", "Rocky", "AlmaLinux", "Fedora", "OracleLinux") or "Oracle" in dist:
-                mgr = "dnf"
-            elif os_fam == "Alpine" or "Alpine" in dist:
-                mgr = "apk"
-            elif os_fam in ("Debian", "Ubuntu") or "Debian" in dist or "Ubuntu" in dist:
-                mgr = "apt"
-            elif os_fam in ("Suse", "SUSE") or "suse" in dist.lower():
-                mgr = "zypper"
-            host_ip = n.get("primary_ip") or n.get("ansible_host", hname)
-            target_user = n.get("ansible_user") or n.get("target_user")
+            sk = _norm_host_key(hname)
+            m_meta = meta_by_key.get(canon_key) or meta_by_key.get(sk)
+            host_ip = _extract_node_ip(n, m_meta)
+            if not m_meta and _is_valid_ip(host_ip):
+                m_meta = meta_by_ip.get(host_ip)
+            if n.get("always_online") is False:
+                continue
+            if "always_online" not in n and m_meta and m_meta.get("category") == "desktop":
+                continue
+
+            st_override = static_by_name.get(sk) or static_by_name.get(canon_key) or static_by_ip.get(host_ip) or {}
+            os_lbl, mgr, app_type = _extract_node_classification(n, m_meta, st_override)
+
+            target_user = n.get("ansible_user") or n.get("target_user") or (m_meta or {}).get("user")
             if not target_user:
                 target_user = "ansible" if is_openlab() else "lab"
 
-            if not is_openlab() and app_type == "storage":
-                login_user = "root"
-                key_path = "~/.ssh/ansible.key"
-            elif not is_openlab() and (app_type == "kvm" or os_fam == "Virtualization"):
-                login_user = "root"
-            else:
-                login_user = target_user
-                key_path = _resolve_target_key_path(login_user)
+            login_user = target_user
+            key_path = _resolve_target_key_path(login_user)
 
-            short_key = hname.split(".")[0].lower()
-            st_override = static_by_name.get(short_key, {})
             if st_override.get("ssh_target") and not is_openlab() and app_type not in ("storage", "kvm"):
                 eff_ssh_target = st_override["ssh_target"]
+                m_user = re.search(r"(\S+)@", eff_ssh_target)
+                if m_user:
+                    login_user = m_user.group(1)
             else:
                 eff_ssh_target = f"-i {key_path} {login_user}@{host_ip}"
             eff_use_sudo = st_override["use_sudo"] if "use_sudo" in st_override else (login_user != "root")
 
-            dynamic_targets.append({
+            entry = {
                 "name": hname,
                 "host": host_ip,
-                "os": dist or os_fam,
+                "os": os_lbl,
                 "mgr": mgr,
                 "pkg_manager": mgr,
-                "role": n.get("node_category", "server"),
+                "role": n.get("node_category") or (m_meta or {}).get("category") or "server",
                 "appliance_type": app_type if not is_openlab() else "none",
                 "ssh_target": eff_ssh_target,
                 "target_user": login_user,
                 "use_sudo": eff_use_sudo,
-                "is_storage": False,
-                "is_kvm": False,
-                "is_local": (hname == "control-node" or host_ip in ("127.0.0.1", "localhost")),
-            })
+                "is_local": (sk in ("control-node", "control-node") or host_ip in ("127.0.0.1", "localhost")),
+            }
+            targets.append(entry)
+        return targets
+
+    if node_items:
+        dynamic_targets = _convert_node_items_to_targets(node_items)
         if dynamic_targets:
             return dynamic_targets
 
@@ -575,53 +739,7 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
             try:
                 nodes = json.loads(snap.read_text(encoding="utf-8"))
                 if isinstance(nodes, list) and nodes:
-                    dynamic_targets = []
-                    for n in nodes:
-                        if not n.get("always_online", True):
-                            continue
-                        hname = n.get("hostname", "")
-                        if not hname:
-                            continue
-                        lookup_name = hname.replace("_", "-")
-                        os_fam = n.get("os_family", "Linux")
-                        dist = n.get("distribution", os_fam)
-                        app_type = n.get("appliance_type", "none")
-                        mgr = "apt"
-                        if os_fam == "ArchLinux" or "Arch" in dist:
-                            mgr = "pacman"
-                        elif os_fam == "PhotonOS" or "Photon" in dist:
-                            mgr = "tdnf"
-                        elif app_type == "storage":
-                            mgr = "firmware"
-                        elif app_type == "kvm" or os_fam == "Virtualization":
-                            mgr = "vib"
-                            mgr = "pkg"
-                        elif os_fam == "RedHat" or any(x in dist for x in ("Oracle", "Rocky", "Alma", "RHEL")):
-                            mgr = "dnf"
-                        host_ip = n.get("primary_ip") or lookup_name
-                        target_user = n.get("ansible_user") or n.get("target_user")
-                        if not target_user:
-                            target_user = "ansible" if is_openlab() else "lab"
-                        login_user = ("root" if app_type in ("storage", "kvm") else target_user) if not is_openlab() else target_user
-                        entry = {
-                            "name": lookup_name,
-                            "host": host_ip,
-                            "os": dist or os_fam,
-                            "mgr": mgr,
-                            "pkg_manager": mgr,
-                            "role": n.get("node_category", "server"),
-                            "appliance_type": app_type if not is_openlab() else "none",
-                            "ssh_target": f"-i {key_path} {login_user}@{host_ip}",
-                            "target_user": login_user,
-                            "use_sudo": (login_user != "root"),
-                            "is_local": (lookup_name == "control-node" or host_ip in ("127.0.0.1", "localhost")),
-                        }
-                        if not is_openlab():
-                            if app_type == "storage":
-                                entry["is_storage"] = True
-                            elif app_type == "kvm":
-                                entry["is_kvm"] = True
-                        dynamic_targets.append(entry)
+                    dynamic_targets = _convert_node_items_to_targets(nodes)
                     if dynamic_targets:
                         return dynamic_targets
             except Exception:

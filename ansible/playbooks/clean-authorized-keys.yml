@@ -14,10 +14,10 @@
   vars:
     dry_run_mode: "{{ (dry_run | default('true')) | bool }}"
     target_account: "{{ target_user | default(admin_user | default('labadmin')) }}"
-    ansible_account: "{{ ansible_service_user | default(cluster.ansible_user | default('lab')) if cluster is defined else (ansible_service_user | default('lab')) }}"
-    ansible_pub_name: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'lab.pub' }}"
-    user_pub_name: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'openlab.pub' }}"
-    git_pub_name: "{{ (keys.git | regex_replace('\\.key$', '.pub')) if keys is defined and keys.git is defined else 'git-openlab.pub' }}"
+    ansible_account: "{{ ansible_service_user | default(cluster.ansible_user | default('ansible')) if cluster is defined else (ansible_service_user | default('ansible')) }}"
+    ansible_pub_name: "{{ (keys.ansible | regex_replace('\\.key$', '.pub')) if keys is defined and keys.ansible is defined else 'ansible.pub' }}"
+    user_pub_name: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'id_user.pub' }}"
+    git_pub_name: "{{ (keys.git | regex_replace('\\.key$', '.pub')) if keys is defined and keys.git is defined else 'git.pub' }}"
 
     control_secrets_candidates:
       - "{{ custom_secrets_dir | default('/nonexistent') }}"
@@ -140,7 +140,7 @@
                         reason = "duplicate" if blob in seen else "unauthorized/stale"
                         removed.append(f"{reason}: {s[:72]}")
                 if removed:
-                    if not dry_run:
+                    if not dry_run and (seen or any(is_pinned(l.strip()) for l in kept)):
                         with open(root_auth, "w", encoding="utf-8") as f:
                             f.writelines(kept)
                         os.chmod(root_auth, 0o600)
@@ -200,7 +200,7 @@
 
   vars:
     dry_run_mode: "{{ (dry_run | default('true')) | bool }}"
-    user_pub_name: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'openlab.pub' }}"
+    user_pub_name: "{{ (keys.user | regex_replace('\\.key$', '.pub')) if keys is defined and keys.user is defined else 'id_user.pub' }}"
     control_secrets_candidates:
       - "{{ custom_secrets_dir | default('/nonexistent') }}"
       - "/tmp/openlab-secrets"

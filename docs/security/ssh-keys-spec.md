@@ -12,15 +12,15 @@
 
 1. **Ansible 帳號獨立性 (`lab`)**：
    - `lab` 帳號專屬於 **Ansible 自動化運維與 CI/CD 執行**。
-   - 僅允許 `lab.pub` 寫入受控主機之 `lab` 帳號，**嚴禁**將個體端點公鑰（如 `endpoint.pub`）部署至 `lab` 帳號。
+   - 僅允許 `ansible.pub` 寫入受控主機之 `lab` 帳號，**嚴禁**將個體端點公鑰（如 `endpoint.pub`）部署至 `lab` 帳號。
 2. **個人端點公鑰目標 (`labadmin`)**：
    - 所有個人端點公鑰（`$hostname.pub`）統一步署至目標伺服器之 **`labadmin`** 使用者帳號。
 3. **私鑰極小化 (Zero Credential on Edge Repos)**：
    - 本地端點私鑰 (`$hostname.key` / 如 `endpoint.key`) 僅留存於各自端點本機發源地 (Origin Host)，**絕不上傳或託管**於儲存庫中。
    - 控制台運維工具直接使用 Console (`control-node`) 本機 `~/.ssh/` 之金鑰，倉庫內不存放任何明文私鑰。
 4. **OCI 網路方向與單向防護障壁**：
-   - OCI 雲端網段 (`openlab_mesh`: `192.168.1.0/24`) 僅提供對外服務，**嚴格禁止反向 SSH 連回** 本地核心服務網段 (`service_lan`: `192.168.1.0/24`)。
-   - OCI 節點上的公鑰來源白名單遵循 Gateway 外網固定出口 IP 區段 (`198.51.100.10/32`) 與 WireGuard Mesh 網段 (`192.168.1.0/24`)。
+   - OCI 雲端網段 (`openlab_mesh`: `10.140.0.0/24`) 僅提供對外服務，**嚴格禁止反向 SSH 連回** 本地核心服務網段 (`service_lan`: `192.168.1.0/24`)。
+   - OCI 節點上的公鑰來源白名單遵循 Gateway 外網固定出口 IP 區段 (`198.51.100.10/32`) 與 WireGuard Mesh 網段 (`10.140.0.0/24`)。
 5. **檔案系統權限強制規範**：
    - 私鑰檔 (`*.key`)：系統載入或產生時強制權限為 **`0600`** (`-rw-------`)。
    - 公鑰檔 (`*.pub`)：權限設定為 **`0644`** (`-rw-r--r--`)。
@@ -36,7 +36,7 @@
 | **全網管理主金鑰** | `keys.user` (`id_user.key`) | Ed25519 | `labadmin` *(Storage: `root`)* | `service_lan`, `user_lan` | 內部標準節點（排除 Appliance 與 OCI）間通用免密維運管理，並支援單向連往 OCI |
 | **Virtualization 宿主機金鑰** | `ansible.key` (`standard`) | RSA / ECDSA-384 | `root` | `service_lan` (`192.168.1.0/24`) | Generic Linux 宿主機管理專用 (隨主金鑰同週期輪換) |
 | **本地 Git 版控金鑰** | `keys.git` (`git.key`) | Ed25519 | `git` (API) | 無限制 | 所有標準節點（`dev`、`servers`、`desktops`，排除 `appliances`）向 Gitea / GitHub 提送代碼之通用憑據 |
-| **外部含密碼端點金鑰** | *(Pending 後續擴充)* | Ed25519 | `labadmin` | `wg_lan` (`192.168.1.0/24`) | 外部端點擴充保留項 |
+| **外部含密碼端點金鑰** | *(Pending 後續擴充)* | Ed25519 | `labadmin` | `wg_lan` (`10.150.0.0/24`) | 外部端點擴充保留項 |
 
 ---
 

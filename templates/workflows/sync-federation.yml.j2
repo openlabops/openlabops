@@ -1,0 +1,110 @@
+name: Sync Federation Repositories from Source
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: 'Source branch of {{ git_platform.repo_prefix }}-ops (default: master)'
+        required: false
+        default: 'master'
+
+jobs:
+  sync-federation:
+    runs-on: ansible
+    defaults:
+      run:
+        shell: sh
+
+    steps:
+      - name: 準備基礎環境 (Git & Python3)
+        run: |
+          if ! command -v git >/dev/null 2>&1; then
+            if command -v apk >/dev/null 2>&1; then apk add --no-cache git; elif command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq git; fi
+          fi
+          if ! command -v python3 >/dev/null 2>&1; then
+            if command -v apk >/dev/null 2>&1; then apk add --no-cache python3; elif command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq python3; fi
+          fi
+
+      - name: 從母體倉庫同步至 Operations 與 Workflows 聯邦倉庫
+        env:
+          GITEA_TOKEN: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
+          GIT_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
+          ORG_NAME: ${{ '{' }}{{ '{' }} vars.ORG_NAME || '{{ git_platform.org }}' {{ '}' }}{{ '}' }}
+          SRC_BRANCH: ${{ '{' }}{{ '{' }} github.event.inputs.source_branch || 'master' {{ '}' }}{{ '}' }}
+        run: |
+          python3 - <<'PY'
+          import os, shutil, subprocess
+          from pathlib import Path
+
+          token = os.environ["GITEA_TOKEN"]
+          host = os.environ["GIT_HOST"]
+          org = os.environ["ORG_NAME"]
+          branch = os.environ["SRC_BRANCH"]
+          base = f"http://oauth2:{token}@{host}"
+
+          tmp = Path("/tmp/lab-fed-ci")
+          shutil.rmtree(tmp, ignore_errors=True)
+          tmp.mkdir(parents=True, exist_ok=True)
+
+          try:
+              src_dir = tmp / "{{ git_platform.repo_prefix }}-ops"
+              cloned = False
+              for s_owner in ("{{ cluster.admin_user }}", org):
+                  r = subprocess.run(["git", "clone", "--quiet", "--depth", "1", "-b", branch, f"{base}/{s_owner}/{{ git_platform.repo_prefix }}-ops.git", str(src_dir)], capture_output=True, text=True)
+                  if r.returncode == 0:
+                      cloned = True
+                      break
+              if not cloned:
+                  raise RuntimeError("無法 clone 母體倉庫")
+
+              src_ver = (src_dir / "VERSION").read_text(encoding="utf-8").strip() if (src_dir / "VERSION").exists() else "unknown"
+
+              def copy_tree(s_dir: Path, d_dir: Path, excludes: set):
+                  d_dir.mkdir(parents=True, exist_ok=True)
+                  for item in s_dir.rglob("*"):
+                      rel = item.relative_to(s_dir).as_posix()
+                      if any(rel == ex or rel.startswith(ex.rstrip("/") + "/") for ex in excludes):
+                          continue
+                      tgt = d_dir / rel
+                      if item.is_dir():
+                          tgt.mkdir(parents=True, exist_ok=True)
+                      elif item.is_symlink():
+                          if tgt.exists() or tgt.is_symlink():
+                              tgt.unlink()
+                          os.symlink(os.readlink(item), tgt)
+                      else:
+                          tgt.parent.mkdir(parents=True, exist_ok=True)
+                          shutil.copy2(item, tgt)
+
+              targets = [
+                  ("{{ git_platform.repo_prefix }}-operations", [("ansible", "ansible", {"inventory/hosts.yml", "group_vars/all.yml", "host_vars"}), ("tools", "tools", {"conf/current.json", "conf/tools.config.json"}), ("bin", "bin", set())]),
+                  ("{{ git_platform.repo_prefix }}-workflows", [("workflows/.gitea/workflows", ".gitea/workflows", set()), ("workflows/.gitea/actions", ".gitea/actions", set())]),
+              ]
+
+              for repo_name, mappings in targets:
+                  r_dir = tmp / repo_name
+                  cl = subprocess.run(["git", "clone", "--quiet", "--depth", "1", f"{base}/{org}/{repo_name}.git", str(r_dir)], capture_output=True, text=True)
+                  if cl.returncode != 0:
+                      print(f"[WARN] 略過 {org}/{repo_name}: {cl.stderr.strip()}")
+                      continue
+                  for s_rel, d_rel, ex in mappings:
+                      if (src_dir / s_rel).exists():
+                          copy_tree(src_dir / s_rel, r_dir / d_rel, ex)
+                  if (src_dir / "VERSION").exists():
+                      shutil.copy2(src_dir / "VERSION", r_dir / "VERSION")
+
+                  st = subprocess.run(["git", "-C", str(r_dir), "status", "--short"], capture_output=True, text=True)
+                  if not st.stdout.strip():
+                      print(f"[OK] {org}/{repo_name} 已與母體一致 (v{src_ver})")
+                      continue
+                  subprocess.run(["git", "-C", str(r_dir), "config", "user.name", "ci-bot"], check=False)
+                  subprocess.run(["git", "-C", str(r_dir), "config", "user.email", "bot@{{ cluster.domain }}"], check=False)
+                  subprocess.run(["git", "-C", str(r_dir), "add", "-A"], check=True)
+                  subprocess.run(["git", "-C", str(r_dir), "commit", "-m", f"chore(sync): sync from {{ git_platform.repo_prefix }}-ops v{src_ver}"], check=True)
+                  ps = subprocess.run(["git", "-C", str(r_dir), "push"], capture_output=True, text=True)
+                  if ps.returncode != 0:
+                      raise RuntimeError(f"推送 {org}/{repo_name} 失敗: {ps.stderr.strip()}")
+                  print(f"[SUCCESS] 已同步並推送 {org}/{repo_name} (v{src_ver})")
+          finally:
+              shutil.rmtree(tmp, ignore_errors=True)
+          PY

@@ -20,6 +20,10 @@ inputs:
     description: "Comment string on public key"
     required: false
     default: "automated-rotation"
+  append_timestamp:
+    description: "Append -YYYYMMDDHHMM timestamp to comment per ssh-keys-spec [true/false]"
+    required: false
+    default: "false"
 
 runs:
   using: "composite"
@@ -32,16 +36,21 @@ runs:
         KEY_TYPE: ${{ inputs.key_type }}
         BITS: ${{ inputs.key_bits }}
         COMMENT: ${{ inputs.comment }}
+        APPEND_TS: ${{ inputs.append_timestamp }}
       run: |
 
         mkdir -p "$DEST_DIR"
         TEMP_KEY="${DEST_DIR}/${KEY_NAME}_raw"
+        FINAL_COMMENT="$COMMENT"
+        if [ "$APPEND_TS" = "true" ]; then
+          FINAL_COMMENT="${COMMENT}-$(date +%Y%m%d%H%M)"
+        fi
 
         echo "🔐 [Action: generate-key-pair] Generating ${KEY_TYPE} key: ${KEY_NAME} in ${DEST_DIR}..."
         if [ "$KEY_TYPE" = "rsa" ]; then
-          ssh-keygen -t "$KEY_TYPE" -b "$BITS" -N "" -C "$COMMENT" -f "$TEMP_KEY" >/dev/null 2>&1
+          ssh-keygen -t "$KEY_TYPE" -b "$BITS" -N "" -C "$FINAL_COMMENT" -f "$TEMP_KEY" >/dev/null 2>&1
         else
-          ssh-keygen -t "$KEY_TYPE" -N "" -C "$COMMENT" -f "$TEMP_KEY" >/dev/null 2>&1
+          ssh-keygen -t "$KEY_TYPE" -N "" -C "$FINAL_COMMENT" -f "$TEMP_KEY" >/dev/null 2>&1
         fi
 
         mv -f "$TEMP_KEY" "${DEST_DIR}/${KEY_NAME}.key"

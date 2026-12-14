@@ -119,7 +119,7 @@ ansible-pull \
    - 檢出 `openlab-ansible` 與 `openlab-configs`。
    - 載入中央 Master Key (`ansible.key`)。
    - 執行 `ansible-playbook -i inventory/hosts.yml playbooks/deploy-host-key.yml --extra-vars "host_name=$hostname"`。
-   - 將端點公鑰寫入全網 24/7 伺服器群 (`servers`) 之 **`labadmin`** 帳號，並帶入來源 IP 限制（`192.168.1.0/24`）。
+   - 將端點公鑰寫入全網 24/7 伺服器群 (`servers`) 之 **`labadmin`** 帳號，並帶入來源 IP 限制（`10.150.0.0/24,192.168.1.0/24,192.168.2.0/24`）。
 
 ---
 

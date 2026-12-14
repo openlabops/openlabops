@@ -92,7 +92,7 @@ fi
 echo -e "\n${C_BOLD}[2/4] Deploying OpenLabOps source to ${INSTALL_DIR}...${C_RESET}"
 if [ -d "${INSTALL_DIR}/.git" ]; then
     echo -e "  • Existing installation detected. Fetching latest main..."
-    ${SUDO} git -C "${INSTALL_DIR}" pull --ff-only origin main || true
+    ${SUDO} git -C "${INSTALL_DIR}" pull --ff-only origin main
 elif [ -d "${INSTALL_DIR}" ]; then
     echo -e "${C_RED}[✗] Error: ${INSTALL_DIR} exists but is not a git repository. Aborting to avoid overwriting unknown files.${C_RESET}"
     exit 1
@@ -103,13 +103,22 @@ fi
 
 # Standardize permissions & AOT compile Python bytecode
 ${SUDO} chmod 0644 "${INSTALL_DIR}/VERSION" "${INSTALL_DIR}/tools/VERSION" 2>/dev/null || true
-${SUDO} chmod -R 0755 "${INSTALL_DIR}/bin" "${INSTALL_DIR}/tools/bin" "${INSTALL_DIR}/tools/lib" "${INSTALL_DIR}/engine" 2>/dev/null || true
+${SUDO} find "${INSTALL_DIR}/bin" "${INSTALL_DIR}/tools/bin" "${INSTALL_DIR}/tools/lib" "${INSTALL_DIR}/engine" -type d -exec chmod 0755 {} + 2>/dev/null || true
+${SUDO} find "${INSTALL_DIR}/bin" "${INSTALL_DIR}/tools/bin" -type f -exec chmod 0755 {} + 2>/dev/null || true
+${SUDO} find "${INSTALL_DIR}/tools/lib" "${INSTALL_DIR}/engine" -type f -name "*.py" -exec chmod 0644 {} + 2>/dev/null || true
 ${SUDO} python3 -m compileall -f -q "${INSTALL_DIR}/tools/lib" "${INSTALL_DIR}/engine" 2>/dev/null || true
 ${SUDO} find "${INSTALL_DIR}/tools/lib" "${INSTALL_DIR}/engine" -name "*.pyc" -exec chmod 0644 {} + 2>/dev/null || true
 
-# Ensure OpenSSH ControlMaster socket directory exists
-mkdir -p "${HOME}/.ssh/sockets"
-chmod 0700 "${HOME}/.ssh/sockets"
+# Ensure OpenSSH ControlMaster socket directory exists for the invoking user
+TARGET_USER_HOME="${HOME}"
+if [ -n "${SUDO_USER:-}" ]; then
+    TARGET_USER_HOME="$(getent passwd "${SUDO_USER}" 2>/dev/null | cut -d: -f6 || echo "${HOME}")"
+fi
+mkdir -p "${TARGET_USER_HOME}/.ssh/sockets"
+chmod 0700 "${TARGET_USER_HOME}/.ssh/sockets"
+if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" -eq 0 ]; then
+    chown -R "${SUDO_USER}:${SUDO_USER}" "${TARGET_USER_HOME}/.ssh/sockets" 2>/dev/null || true
+fi
 
 echo -e "  ${C_GREEN}[✓]${C_RESET} System installation directory ready at ${INSTALL_DIR}"
 

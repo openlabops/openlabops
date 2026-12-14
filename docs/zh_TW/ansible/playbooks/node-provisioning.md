@@ -23,8 +23,8 @@
 flowchart TD
     subgraph Phase0["Phase 0: Bootstrap (初始納管 / 一次性導入)"]
         RawNode["全新未納管機器 (只有 root 或臨時帳號)"] --> BootstrapPlay["執行: node-provisioning.yml --tags bootstrap"]
-        BootstrapPlay --> CreateAnsible["1. 建立 lab 帳號 + Sudoers 免密 + 注入 lab.pub (限 131 網段)"]
-        BootstrapPlay --> CreateAdmin["2. 建立 labadmin 帳號 + Sudoers + 注入 openlab.pub (限 131/31 網段)"]
+        BootstrapPlay --> CreateAnsible["1. 建立 lab 帳號 + Sudoers 免密 + 注入 ansible.pub (限 131 網段)"]
+        BootstrapPlay --> CreateAdmin["2. 建立 labadmin 帳號 + Sudoers + 注入 id_user.pub (限 131/31 網段)"]
         BootstrapPlay --> EnsurePy["3. 保證各 OS 原生 Python 解譯器就緒"]
     end
 
@@ -54,10 +54,10 @@ flowchart TD
   1. **建立 `lab` 系統運維專用帳號**：
      - Shell: `/bin/bash` (Linux) 或 `/bin/sh` (BSD)。
      - 建立 Sudoers 配置：`/etc/sudoers.d/lab`（權限 `0440`），內容 `lab ALL=(ALL) NOPASSWD: ALL`。在 BSD 則加入 `wheel` 群組。
-     - 注入公鑰：將中央 `lab.pub` 寫入 `/home/lab/.ssh/authorized_keys`，並嚴格宣告 `key_options: 'from="192.168.1.0/24"'`。
+     - 注入公鑰：將中央 `ansible.pub` 寫入 `/home/lab/.ssh/authorized_keys`，並嚴格宣告 `key_options: 'from="192.168.1.0/24"'`。
   2. **建立 `labadmin` 管理員通用帳號**：
      - 加入 `sudo` / `wheel` 群組。
-     - 注入公鑰：將中央 `openlab.pub` 寫入 `/home/labadmin/.ssh/authorized_keys`，宣告 `key_options: 'from="192.168.1.0/24"'`。
+     - 注入公鑰：將中央 `id_user.pub` 寫入 `/home/labadmin/.ssh/authorized_keys`，宣告 `key_options: 'from="192.168.1.0/24,192.168.2.0/24"'`。
   3. **確保 Python 解譯器就緒**：
      - **Photon OS**：`tdnf install -y python3` (路徑 `/usr/bin/python3.14`)
      - **Oracle Linux**：`dnf install -y python3` (路徑 `/usr/bin/python3.12`)

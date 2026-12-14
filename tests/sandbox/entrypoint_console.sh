@@ -123,7 +123,7 @@ python3 engine/classifier.py --apply
 echo "[Step 6/7] Verifying Operations Tools Suite & Key Connectivity on Console & Fleet..."
 AUTH_KEY_NAME="lab"
 CLI_PREFIX="labadmin"
-if [ "${PROJECT_NAME}" = "openlabops" ] || [ ! -f /home/labadmin/.ssh/lab.pub ]; then
+if [ "${PROJECT_NAME}" = "openlabops" ] || [ ! -f /home/labadmin/.ssh/ansible.pub ]; then
     AUTH_KEY_NAME="ansible"
     CLI_PREFIX="lab"
 fi
@@ -214,9 +214,9 @@ if [ "${PROJECT_NAME}" = "openlabops" ] || [ ! -f "${MANIFEST_FILE}" ]; then
     MANIFEST_FILE="conf/openlab.manifest.yml"
 fi
 ORIG_LINE=$(grep "^[[:space:]]*timezone:" "${MANIFEST_FILE}" | head -n 1)
-sed -i 's|^[[:space:]]*timezone:.*|  timezone: "Asia/Cloud-Region-2"|' "${MANIFEST_FILE}"
+sed -i 's|^[[:space:]]*timezone:.*|  timezone: "Europe/London"|' "${MANIFEST_FILE}"
 DIFF_OUTPUT=$(${CMD_DIFF})
-if [[ "${DIFF_OUTPUT}" != *"Asia/Cloud-Region-2"* ]] && [[ "${DIFF_OUTPUT}" != *"[DIFF DETECTED]"* ]]; then
+if [[ "${DIFF_OUTPUT}" != *"Europe/London"* ]] && [[ "${DIFF_OUTPUT}" != *"[DIFF DETECTED]"* ]]; then
     echo "  [✗] Error: Compiler --diff did not detect timezone configuration change!"
     exit 1
 fi

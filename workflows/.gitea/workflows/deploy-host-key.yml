@@ -27,6 +27,15 @@ jobs:
           fi
           git clone --quiet --depth 1 http://oauth2:${{ secrets.MASTER_TOKEN || secrets.BOT_TOKEN }}@${{ vars.GIT_HOST || 'gitea.lab' }}/${{ vars.ORG_NAME || 'OpenLabOps' }}/openlab-workflows.git .
 
+      - name: 驗證端點主機參數安全性 (執行前檢核)
+        env:
+          HOST_NAME: ${{ inputs.host_name }}
+        run: |
+          if ! echo "$HOST_NAME" | grep -Eq '^[a-zA-Z0-9._-]+$' || echo "$HOST_NAME" | grep -q '\.\.'; then
+            echo "Error: Invalid host_name '$HOST_NAME'" >&2
+            exit 1
+          fi
+
       - name: 檢出 Secrets 倉庫
         if: ${{ inputs.pub_key != '' }}
         uses: ./.gitea/actions/checkout-federation
