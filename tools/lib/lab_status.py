@@ -750,7 +750,7 @@ def collect_sync_drift_warnings(live_nodes_map: dict) -> dict:
     if not live_nodes_map:
         return {"ssh_drift": [], "token_drift": [], "expected_commit": "", "expected_token_sha": ""}
 
-    prefix = get_cluster_prefix() or "openlab"
+    prefix = "openlab" if is_openlab() else "openlab"
     expected_commit = ""
     try:
         from lab_boot_sync import get_remote_secrets_head
