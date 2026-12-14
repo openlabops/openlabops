@@ -245,6 +245,17 @@
         owner: "{{ 'labadmin' if os_family == 'PhotonOS' else 'root' }}"
       when: compose_git_stat.stat.exists
 
+    - name: 檢查 docker-compose 自動更新與清理安裝腳本是否存在
+      ansible.builtin.stat:
+        path: "{{ docker_compose_dir }}/service_list/install.sh"
+      register: docker_auto_update_install_stat
+
+    - name: 安裝並啟用 docker-auto-update systemd 服務與映像檔清理排程
+      ansible.builtin.command: "bash {{ docker_compose_dir }}/service_list/install.sh"
+      when: docker_auto_update_install_stat.stat.exists
+      changed_when: false
+      failed_when: false
+
 
 # ==============================================================================
 # Phase 3: Tools Setup (維運工具鏈與開機同步服務)
@@ -259,3 +270,12 @@
 
   roles:
     - role: ../roles/tools
+
+
+# ==============================================================================
+# Phase 4: Git Watch Setup (輕量 Git 遠端同步追蹤與防呆守護)
+# ==============================================================================
+- name: "Phase 4: 部署 Git Watch 自動同步與防呆計時器"
+  ansible.builtin.import_playbook: setup-git-watch.yml
+  tags:
+    - git_watch

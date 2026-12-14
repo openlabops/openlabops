@@ -60,36 +60,67 @@
     group: root
     mode: '0755'
 
-- name: 探測控制端是否具備本機 .gitea_token
+- name: 探測控制端是否具備本機 .gitea_token 或 secrets bot.token
   ansible.builtin.stat:
-    path: "{{ token_config_dir }}/.gitea_token"
+    path: "{{ item }}"
   delegate_to: localhost
   become: false
-  register: local_gitea_token_stat
+  loop:
+    - "/tmp/{{ tools_suite_name }}-secrets/token-sync/bot.token"
+    - "{{ lookup('env', 'HOME') }}/{{ tools_suite_name }}-secrets/token-sync/bot.token"
+    - "{{ token_config_dir }}/.gitea_token"
+  register: local_gitea_token_stats
   when: (ops_gitea_token | default('')) == ''
+
+- name: 確定控制端可用 .gitea_token 路徑
+  ansible.builtin.set_fact:
+    resolved_gitea_token_file: "{{ (local_gitea_token_stats.results | selectattr('stat.exists') | map(attribute='item') | first) | default('') }}"
+  when: (ops_gitea_token | default('')) == ''
+
+- name: 讀取控制端受限 Gitea Token
+  ansible.builtin.slurp:
+    src: "{{ resolved_gitea_token_file }}"
+  delegate_to: localhost
+  become: false
+  register: slurped_gitea_token
+  no_log: true
+  when:
+    - (ops_gitea_token | default('')) == ''
+    - (resolved_gitea_token_file | default('')) != ''
+
+- name: 確定最終部署之受限 Gitea Token
+  ansible.builtin.set_fact:
+    effective_gitea_token: "{{ ops_gitea_token if ((ops_gitea_token | default('')) != '') else ((slurped_gitea_token.content | b64decode | trim) if (slurped_gitea_token is defined and slurped_gitea_token.content is defined) else '') }}"
+  no_log: true
 
 - name: 部署受限 Gitea Token 至目標節點 ({{ token_config_dir }}/.gitea_token)
   ansible.builtin.copy:
-    content: "{{ ops_gitea_token }}\n"
+    content: "{{ effective_gitea_token }}\n"
     dest: "{{ token_config_dir }}/.gitea_token"
     owner: "{{ admin_user | default('labadmin') }}"
     group: root
     mode: '0600'
   no_log: true
-  when: (ops_gitea_token | default('')) != ''
+  when: (effective_gitea_token | default('')) != ''
   failed_when: false
 
-- name: 從控制端同步受限 Gitea Token 至目標節點 ({{ token_config_dir }}/.gitea_token)
+- name: 檢查自動化帳號家目錄是否存在 (/home/{{ ansible_user | default('ansible') }})
+  ansible.builtin.stat:
+    path: "/home/{{ ansible_user | default('ansible') }}"
+  register: ansible_user_home_stat
+  when: (effective_gitea_token | default('')) != ''
+
+- name: 部署受限 Gitea Token 至自動化帳號 (/home/{{ ansible_user | default('ansible') }}/.gitea_token)
   ansible.builtin.copy:
-    src: "{{ token_config_dir }}/.gitea_token"
-    dest: "{{ token_config_dir }}/.gitea_token"
-    owner: "{{ admin_user | default('labadmin') }}"
+    content: "{{ effective_gitea_token }}\n"
+    dest: "/home/{{ ansible_user | default('ansible') }}/.gitea_token"
+    owner: "{{ ansible_user | default('ansible') }}"
     group: root
     mode: '0600'
   no_log: true
   when:
-    - (ops_gitea_token | default('')) == ''
-    - local_gitea_token_stat.stat.exists | default(false)
+    - (effective_gitea_token | default('')) != ''
+    - ansible_user_home_stat.stat.exists | default(false)
   failed_when: false
 
 # ------------------------------------------------------------------------------

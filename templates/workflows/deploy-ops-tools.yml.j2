@@ -36,7 +36,6 @@ jobs:
           token: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
 
       - name: 更新受控節點 Token 同步清冊 (token-sync/status.json)
-        if: ${{ '{' }}{{ '{' }} secrets.BOT_TOKEN != '' {{ '}' }}{{ '}' }}
         env:
           GITEA_TOKEN: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
           BOT_TOKEN_VAL: ${{ '{' }}{{ '{' }} secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
@@ -44,10 +43,13 @@ jobs:
           GIT_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
           ORG_NAME: ${{ '{' }}{{ '{' }} vars.ORG_NAME || '{{ git_platform.org }}' {{ '}' }}{{ '}' }}
         run: |
-          if [ -z "$BOT_TOKEN_VAL" ]; then exit 0; fi
-          TOKEN_SHA=$(printf "%s" "$BOT_TOKEN_VAL" | sha256sum | cut -c1-12)
           rm -rf /tmp/token-sync-secrets
           git clone --quiet --depth 1 "http://oauth2:${GITEA_TOKEN}@${GIT_HOST}/${ORG_NAME}/{{ git_platform.repo_prefix }}-secrets.git" /tmp/token-sync-secrets
+          if [ -z "$BOT_TOKEN_VAL" ] && [ -f "/tmp/token-sync-secrets/token-sync/bot.token" ]; then
+            BOT_TOKEN_VAL=$(cat /tmp/token-sync-secrets/token-sync/bot.token | tr -d '\r\n')
+          fi
+          if [ -z "$BOT_TOKEN_VAL" ]; then rm -rf /tmp/token-sync-secrets; exit 0; fi
+          TOKEN_SHA=$(printf "%s" "$BOT_TOKEN_VAL" | sha256sum | cut -c1-12)
           python3 - <<'PY'
           import json, os
           from datetime import datetime, timezone
