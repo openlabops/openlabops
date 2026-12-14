@@ -12,7 +12,7 @@
 2. **極簡本機依賴 (Minimal Edge Footprint)**：
    - 本機安裝後僅負責三件事：
      1. 生成帶密碼保護之端點 SSH 金鑰對（私鑰永不離開本機）。
-     2. 讀取標準免密 Token (`/usr/local/bin/openlab/.gitea_token`)。
+     2. 讀取標準免密 Token (`/usr/local/etc/openlab/.gitea_token`)。
      3. 呼叫 Gitea REST API 發送 Dispatch 請求。
    - 後續所有跨主機維運全交由 Gitea Actions 透過 Playbook 執行。
 3. **免密 Token 與 RBAC 安全隔離**：
@@ -24,10 +24,13 @@
 ## 2. 目錄階層與安裝目標樹 (Filesystem Layout)
 
 ```
+/usr/local/etc/openlab/
+├── .gitea_token                       # [0600] Gitea API Token (管理員 labadmin)
+└── .gitea_token.lab                  # [0600] Gitea API Token (自動化帳號 lab)
+
 /usr/local/bin/
 ├── openlab/                         # [0755] 工具鏈代碼庫與配置落地根目錄
-│   ├── .gitea_token                   # [0600] Gitea API Token (模式 0600 免密明文)
-│   ├── VERSION                        # [0644] 系統當前安裝版本真相源 (SemVer SSOT: 1.0.0)
+│   ├── VERSION                        # [0644] 系統當前安裝版本真相源 (SemVer SSOT: 1.0.6)
 │   ├── bin/                           # [0755] 標準 Linux 可執行檔 (無副檔名，shebang python3)
 │   │   ├── lab-tools                 # 叢集主維運控制台
 │   │   ├── lab-status                # 叢集全域狀態儀表板
@@ -90,7 +93,7 @@
    - 執行者主目錄下自動確保 `~/.ssh/sockets/` 存在。
    - 強制設定目錄權限為 `chmod 0700`，供 `ControlMaster` 存放 IPC Socket。
 6. **Token 配置**：
-   - 將 `ci-bot` 簽發之受限 Token 放置於 `/usr/local/bin/openlab/.gitea_token`。
+   - 將 `ci-bot` 簽發之受限 Token 放置於 `/usr/local/etc/openlab/.gitea_token`（及自動化帳號專用 `.gitea_token.lab`）。
    - 強制設定權限為 `chmod 0600`。
 
 ---
@@ -100,7 +103,8 @@
 | 目標檔案 / 目錄 | 建議權限 | 擁有者:群組 | 安全說明 |
 | :--- | :---: | :--- | :--- |
 | `/usr/local/bin/openlab/` | `0755` | `root:root` | 工具鏈代碼庫落地根目錄 |
-| `/usr/local/bin/openlab/.gitea_token` | `0600` | 執行者帳號 | 免密明文 Token，嚴禁其他帳號讀取 |
+| `/usr/local/etc/openlab/.gitea_token` | `0600` | `labadmin:root` | 免密明文 Token，嚴禁其他帳號讀取 |
+| `/usr/local/etc/openlab/.gitea_token.lab` | `0600` | `lab:root` | 自動化帳號專用免密明文 Token |
 | `/usr/local/bin/openlab/lib/**/__pycache__/*.pyc` | `0644` | `root:root` | AOT 預編譯字節碼快取，全域唯讀 |
 | `/usr/local/bin/lab-*` | `0755` | `root:root` | 系統通用命令列工具軟連結 |
 | `~/.ssh/sockets/` | `0700` | 執行者帳號 | OpenSSH 連線多工 ControlPath 通道目錄 |

@@ -43,7 +43,7 @@ def load_config() -> dict
 | `get_repo_name(key)` | `str` | 查詢 Gitea 倉庫名稱（如 `workflows` -> `${prefix}-workflows`） |
 | `get_manifest_path()` | `Path` | 取得當前環境之 Tier 2 站點宣告檔路徑 (`conf/*.manifest.yml`) |
 | `get_manifest_value(sec, key)` | `str` | 安全提取 Tier 2 Manifest 指定區塊鍵值 (零依賴字串解析) |
-| `get_token_file()` | `str` | `/usr/local/bin/openlab/.gitea_token` |
+| `get_token_file()` | `str` | `/usr/local/etc/openlab/.gitea_token` (支援 `.gitea_token.lab` 與舊路徑 fallback) |
 | `get_path(key, default)` | `str` | 查詢通用路徑，自動展開 `~` 波浪符號為使用者家目錄 |
 | `get_cache_dir()` | `Path` | 使用者快取目錄（預設 `~/.cache/openlab`，支援 `OPENLAB_CACHE_DIR` 覆寫） |
 | `get_node_info_dir()` | `Path` | 自動定位節點事實目錄（環境變數 > 本地倉庫 > 內部快取） |

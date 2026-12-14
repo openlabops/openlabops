@@ -13,7 +13,7 @@
 - `ACTION_REPO`：動態讀取自 `${repo_prefix}-workflows`（聯邦工作流倉庫，預設為 `openlab-workflows`）
 - `ADMIN_USER`：動態讀取自 `cluster.admin_user`（管理員帳號，供過渡期候補對齊）
 - `ANSIBLE_USER`：動態讀取自 `cluster.ansible_user`（自動化維運帳號，供金鑰輪換別名解析）
-- `TOKEN_FILE`：預設為 `/usr/local/bin/openlab/.gitea_token` 或 `~/.gitea_token`（**標準部署：模式 `0600` 免密明文**）
+- `TOKEN_FILE`：預設為 `/usr/local/etc/openlab/.gitea_token`（含 `.gitea_token.lab` 或 `~/.gitea_token` fallback，**標準部署：模式 `0600` 免密明文**）
 
 > [!IMPORTANT]
 > **Token 安全、RBAC 隔離與免密設計原則**：

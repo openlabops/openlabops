@@ -12,7 +12,7 @@
 2. **極簡本機依賴與 Playbook 驅動萬物 (Minimal Edge Footprint & Playbook-Driven)**：
    - 外部非 7/24 端點（如 `laptop`、`workstation` 等端點）本機**僅保留最小必要功能**：
      - 本機生成帶 Passphrase 保護之金鑰對（確保私鑰永不離開本機，落實零私鑰託管）。
-     - 本地儲存與讀取 Gitea Token 檔（`/usr/local/bin/openlab/.gitea_token`，權限 `0600`）。
+     - 本地儲存與讀取 Gitea Token 檔（`/usr/local/etc/openlab/.gitea_token`，權限 `0600`）。
      - 呼叫 Gitea REST API 發送 Dispatch 觸發工作流。
    - **除上述本機必要操作外，所有環境設定、工具安裝與節點設定一律透過 Ansible Playbook 作動**。
 3. **外部端點之自舉安裝 (Endpoint Self-Bootstrapping via `ansible-pull`)**：

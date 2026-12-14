@@ -35,7 +35,7 @@ from core.version import (
 - 回傳版本號字串 (例如 `"1.0.0"`，若皆未找到則回退預設值 `"1.0.0"`)。
 
 #### `get_remote_version() -> str`
-- 讀取 `/usr/local/bin/openlab/.gitea_token` 或環境變數中的 Gitea API Token。
+- 讀取 `/usr/local/etc/openlab/.gitea_token` 或環境變數中的 Gitea API Token。
 - 透過 HTTP GET 向 `http://gitea.lab/api/v1/repos/OpenLabOps/openlab-tools/raw/VERSION` 發送請求。
 - 回傳遠端最新版本字串 (若無連線或異常則回傳空字串 `""`)。
 

@@ -27,7 +27,7 @@
 | :--- | :--- | :--- | :---: | :--- | :--- | :--- | :---: |
 | **`MASTER_TOKEN`** | 組織層級 (`OpenLabOps`) | **僅留存於 Actions Secrets**<br/>*(嚴禁落地至終端設備)* | 管理員 (`labadmin`) | 全體 Workflows (所有自動化任務) | 擁有整個 OpenLabOps 組織的**最高管理權限**，用於：<br/>1. 自動檢出/提交私有倉庫代碼與金鑰<br/>2. 調用 Gitea API 寫入/刪除全網 SSH 公鑰<br/>3. 調用 Gitea Admin API 作為最高權限備援 | **Gitea PAT (Full Admin)**：<br/>• 勾選**所有權限** (`all` / `admin:all`)<br/>• 包含 `repo`, `org`, `user`, `admin` 等全域完整權限 | 🔴 最高 |
 | **`GH_TOKEN`** | 組織層級 (`OpenLabOps`) | **僅留存於 Actions Secrets** | GitHub 帳號 (`labadmin`) | `rotate-git-openlab-keys.yml` | 專門用於向 GitHub 登記與清理使用者 SSH 公鑰，**嚴格禁止賦予其他無關權限** | **GitHub PAT (classic)**：<br/>• 務必使用 **Classic PAT**（Fine-grained 不支援個人公鑰）<br/>• 僅勾選 **`admin:public_key`**（涵蓋讀寫與刪除個人公鑰） | 🟡 嚴格受限 |
-| **`CI_TOKEN`**<br/>*(非 Action Secret)* | 外部終端設備<br/>(`control-node`, CLI) | 部署於管理員端點本機<br/>*(如 `/usr/local/bin/openlab/.gitea_token`)* | 專用機器人 (**`ci-bot`**) | 供外部腳本/終端觸發 CI 流程 | **僅能 Trigger 工作流程**之受限 Token，外部終端即使外洩亦無法竄改金鑰或竊取機密 | **Gitea PAT (ci-bot 簽發)**：<br/>• Team 僅綁定 `openlab-workflows`<br/>• 僅勾選 `repository:write`<br/>• 物理無法存取 `openlab-secrets` | 🟢 最小權限 |
+| **`CI_TOKEN`**<br/>*(非 Action Secret)* | 外部終端設備<br/>(`control-node`, CLI) | 部署於管理員端點本機<br/>*(如 `/usr/local/etc/openlab/.gitea_token`)* | 專用機器人 (**`ci-bot`**) | 供外部腳本/終端觸發 CI 流程 | **僅能 Trigger 工作流程**之受限 Token，外部終端即使外洩亦無法竄改金鑰或竊取機密 | **Gitea PAT (ci-bot 簽發)**：<br/>• Team 僅綁定 `openlab-workflows`<br/>• 僅勾選 `repository:write`<br/>• 物理無法存取 `openlab-secrets` | 🟢 最小權限 |
 
 ---
 
@@ -126,7 +126,7 @@ fi
 2. 右上角頭像 ➔ **個人設定** ➔ **應用程式** ➔ 產生新 Token：
    - **名稱**：`openlab-cli-trigger-token`
    - **權限**：僅勾選 **`repository`**。
-3. 複製產出的 Token，儲存至端點的 `/usr/local/bin/openlab/.gitea_token`（模式保持 `0600`）。
+3. 複製產出的 Token，儲存至端點的 `/usr/local/etc/openlab/.gitea_token`（模式保持 `0600`）。
 
 #### Step 4: 雙重隔離驗證測試
 在端點執行以下指令驗證權限隔離是否成功：

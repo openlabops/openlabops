@@ -8,7 +8,7 @@
 
 為了確保安全與維護性，外部端點本機**嚴格僅保留最小不可替代之本機職責**：
 1. **本機生成帶密碼之金鑰對**：端點金鑰（`$hostname.key`）必須在本機生成並設有 Passphrase，私鑰嚴禁外流或上傳至 Config 庫。
-2. **Gitea Token 最小權限落地**：Token 直接存於 `/usr/local/bin/openlab/.gitea_token`（權限強制 `0600`，由系統標準檔案權限保護）。
+2. **Gitea Token 最小權限落地**：Token 直接存於 `/usr/local/etc/openlab/.gitea_token`（權限強制 `0600`，由系統標準檔案權限保護）。
 3. **呼叫 Gitea Dispatch API**：發出 REST API 委派 Gitea Actions 執行後續的跨主機維運。
 
 > [!IMPORTANT]
@@ -31,7 +31,7 @@ flowchart TD
     end
 
     subgraph StepB["階段 B: 本地憑證與金鑰初始化 (本機互動)"]
-        InitToken["5. 配置 /usr/local/bin/openlab/.gitea_token (0600)"]
+        InitToken["5. 配置 /usr/local/etc/openlab/.gitea_token (0600)"]
         GenKey["6. 執行 lab-ssh -g 或 generate_host_ssh_key.py:<br/>生成帶密碼之 $hostname.key (600) 與 $hostname.pub (644)"]
         PushPub["7. 公鑰複製至 openlab-configs/ssh-key/$hostname.pub 並 git push"]
         SetPerms --> InitToken --> GenKey --> PushPub
@@ -78,7 +78,7 @@ ansible-pull \
 5. **高效批次遞迴目錄與權限規範**：
    - 全面改採批次遞迴宣告（`recurse: yes`）取代傳統逐檔遍歷迴圈，權限設定耗時降低 **92%**。
    - 安裝目錄 `/usr/local/bin/openlab/` 採 `0755` 權限，數據檔採 `0644`。
-   - Token 放置路徑：`/usr/local/bin/openlab/.gitea_token`（強制 `0600`）。
+   - Token 放置路徑：`/usr/local/etc/openlab/.gitea_token`（強制 `0600`）。
 6. **OpenSSH 連線多工通訊端目錄初始化**：
    - 自動於執行者目錄建立 `~/.ssh/sockets/`（強制權限 `0700`），支援 ControlMaster 通道共享。
 
@@ -89,7 +89,7 @@ ansible-pull \
 在端點本機安裝完成後，管理員進行必要的資安初始化：
 
 1. **Token 配置**：
-   - 將具備最低必要權限之 Gitea API Token 寫入 `/usr/local/bin/openlab/.gitea_token`。
+   - 將具備最低必要權限之 Gitea API Token 寫入 `/usr/local/etc/openlab/.gitea_token`。
    - 權限強制設為 `0600`。
 2. **金鑰對生成**：
    - 執行 `lab-ssh -g` 或 `generate_host_ssh_key.py -H $hostname`（若在 WSL 環境將自動辨識）。
@@ -128,7 +128,7 @@ ansible-pull \
 | 路徑 | 用途 | 擁有者:群組 | 權限 | 產生方式 |
 | :--- | :--- | :--- | :---: | :--- |
 | **`/usr/local/bin/openlab/`** | Tools 工具庫代碼與 Token 整合目錄 | `root:root` | `0755` | `endpoint-setup.yml` (ansible-pull) |
-| **`/usr/local/bin/openlab/.gitea_token`** | Gitea API Token | `labadmin:labadmin` 或 `root:root` | `0600` | 管理員手動配置 |
+| **`/usr/local/etc/openlab/.gitea_token`** | Gitea API Token | `labadmin:labadmin` 或 `root:root` | `0600` | 管理員手動配置 |
 | **`/usr/local/bin/openlab/lib/**/__pycache__/*.pyc`** | AOT 預編譯字節碼快取 | `root:root` | `0644` | `sync-openlab-tools` (AOT 編譯) |
 | **`/usr/local/bin/lab-tools`** | 叢集控制台主指令軟連結 | `root:root` | `0755` | `endpoint-setup.yml` (ansible-pull) |
 | **`/usr/local/bin/lab-status`** | 叢集全域狀態儀表板指令軟連結 | `root:root` | `0755` | `endpoint-setup.yml` (ansible-pull) |
