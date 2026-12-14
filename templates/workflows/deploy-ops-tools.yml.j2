@@ -34,3 +34,46 @@ jobs:
           gitea_host: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
           org_name: ${{ '{' }}{{ '{' }} vars.ORG_NAME || '{{ git_platform.org }}' {{ '}' }}{{ '}' }}
           token: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
+
+      - name: 更新受控節點 Token 同步清冊 (token-sync/status.json)
+        if: ${{ '{' }}{{ '{' }} secrets.BOT_TOKEN != '' {{ '}' }}{{ '}' }}
+        env:
+          GITEA_TOKEN: ${{ '{' }}{{ '{' }} secrets.MASTER_TOKEN || secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
+          BOT_TOKEN_VAL: ${{ '{' }}{{ '{' }} secrets.BOT_TOKEN {{ '}' }}{{ '}' }}
+          TARGET_HOSTS: ${{ '{' }}{{ '{' }} inputs.target_hosts {{ '}' }}{{ '}' }}
+          GIT_HOST: ${{ '{' }}{{ '{' }} vars.GIT_HOST || '{{ git_platform.host }}' {{ '}' }}{{ '}' }}
+          ORG_NAME: ${{ '{' }}{{ '{' }} vars.ORG_NAME || '{{ git_platform.org }}' {{ '}' }}{{ '}' }}
+        run: |
+          if [ -z "$BOT_TOKEN_VAL" ]; then exit 0; fi
+          TOKEN_SHA=$(printf "%s" "$BOT_TOKEN_VAL" | sha256sum | cut -c1-12)
+          rm -rf /tmp/token-sync-secrets
+          git clone --quiet --depth 1 "http://oauth2:${GITEA_TOKEN}@${GIT_HOST}/${ORG_NAME}/{{ git_platform.repo_prefix }}-secrets.git" /tmp/token-sync-secrets
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          p = Path("/tmp/token-sync-secrets/token-sync/status.json")
+          p.parent.mkdir(parents=True, exist_ok=True)
+          data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+          cur_sha = os.environ["TOKEN_SHA"]
+          old_sha = data.get("current_token_sha", "")
+          if old_sha and old_sha != cur_sha:
+              data["previous_token_sha"] = old_sha
+          data["current_token_sha"] = cur_sha
+          nodes = data.setdefault("nodes", {})
+          now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          for h in os.environ["TARGET_HOSTS"].replace(",", " ").split():
+              if h:
+                  nodes[h] = {"token_sha": cur_sha, "updated_at": now}
+          p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          PY
+          cd /tmp/token-sync-secrets
+          git config user.name "ci-bot"
+          git config user.email "bot@{{ cluster.domain }}"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add token-sync/status.json
+            git commit -m "chore(token): update token sync checklist [skip ci]"
+            git pull --rebase --autostash origin main >/dev/null 2>&1 || true
+            git push origin main
+          fi
+          rm -rf /tmp/token-sync-secrets

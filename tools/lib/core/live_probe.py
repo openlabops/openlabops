@@ -267,7 +267,28 @@ try:
 except Exception:
     pass
 
-print(json.dumps({"keys": keys, "upg_count": upg_count, "upg_samples": upg_samples, "fu_count": fu_count, "fu_sample": fu_sample, "os": detected_os, "package_manager": detected_mgr, "reboot_required": reboot_required, "reboot_reason": reboot_reason, "git_repos": git_repos}))
+synced_commit = ""
+for _cf in ("/etc/openlab/last_synced_commit", "/etc/openlab/last_synced_commit"):
+    if os.path.exists(_cf):
+        try:
+            synced_commit = open(_cf, "r", encoding="utf-8").read().strip()
+            if synced_commit:
+                break
+        except Exception:
+            pass
+
+token_sha = ""
+for _tf in ("/usr/local/bin/openlab/.gitea_token", "/usr/local/bin/openlab/.gitea_token", os.path.expanduser("~/.gitea_token")):
+    if os.path.exists(_tf):
+        try:
+            _tv = open(_tf, "r", encoding="utf-8").read().strip()
+            if _tv:
+                token_sha = hashlib.sha256(_tv.encode("utf-8")).hexdigest()[:12]
+                break
+        except Exception:
+            pass
+
+print(json.dumps({"keys": keys, "upg_count": upg_count, "upg_samples": upg_samples, "fu_count": fu_count, "fu_sample": fu_sample, "os": detected_os, "package_manager": detected_mgr, "reboot_required": reboot_required, "reboot_reason": reboot_reason, "git_repos": git_repos, "synced_commit": synced_commit, "token_sha": token_sha}))
 '''
 
 
@@ -598,6 +619,8 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
         "reboot_required": False,
         "reboot_reason": "",
         "git_repos": [],
+        "synced_commit": "",
+        "token_sha": "",
         "elapsed": el,
         "debug_info": debug_info
     }
@@ -620,6 +643,8 @@ def probe_single_node(node: dict, debug: bool = False) -> dict:
             data["reboot_required"] = parsed.get("reboot_required", False)
             data["reboot_reason"] = parsed.get("reboot_reason", "")
             data["git_repos"] = parsed.get("git_repos", [])
+            data["synced_commit"] = parsed.get("synced_commit", "")
+            data["token_sha"] = parsed.get("token_sha", "")
             debug_info["error_type"] = "OK"
         except Exception:
             debug_info["error_type"] = "JSON_PARSE_ERROR"

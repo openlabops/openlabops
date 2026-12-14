@@ -173,6 +173,12 @@
         force: yes
       when: ansible_facts.system == 'Linux'
 
+    - name: 更新 BSD pkg 套件索引
+      ansible.builtin.raw: "pkg update -f -q"
+      when: os_family == 'BSD'
+      changed_when: false
+      failed_when: false
+
     - name: 安裝 Photon OS 基礎套件 (tdnf)
       ansible.builtin.package:
         name: "{{ common_packages }}"

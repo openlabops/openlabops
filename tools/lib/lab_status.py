@@ -743,6 +743,78 @@ def render_git_watch_section(git_data: dict, box: bool = False):
         print(f"\033[32m● Git 倉庫同步: {synced_count} 個受控倉庫皆為最新且工作區乾淨。\033[0m")
         return
 
+
+def collect_sync_drift_warnings(live_nodes_map: dict) -> dict:
+    """比對各線上標準節點之 last_synced_commit 與 .gitea_token 指紋是否落後"""
+    import hashlib
+    if not live_nodes_map:
+        return {"ssh_drift": [], "token_drift": [], "expected_commit": "", "expected_token_sha": ""}
+
+    prefix = get_cluster_prefix() or "openlab"
+    expected_commit = ""
+    try:
+        from lab_boot_sync import get_remote_secrets_head
+        expected_commit = get_remote_secrets_head() or ""
+    except Exception:
+        expected_commit = ""
+
+    expected_token_sha = ""
+    try:
+        raw_status = fetch_repo_raw(f"{prefix}-secrets", "token-sync/status.json")
+        if raw_status:
+            st_data = json.loads(raw_status)
+            expected_token_sha = st_data.get("current_token_sha", "")
+    except Exception:
+        pass
+    if not expected_token_sha:
+        try:
+            tok = load_gitea_token()
+            if tok:
+                expected_token_sha = hashlib.sha256(tok.encode("utf-8")).hexdigest()[:12]
+        except Exception:
+            pass
+
+    ssh_drift = []
+    token_drift = []
+    for t in get_live_cluster_targets():
+        hname = t["name"]
+        d = live_nodes_map.get(hname, {})
+        if d.get("status") != "ONLINE":
+            continue
+        mgr = (d.get("package_manager") or t.get("mgr", "")).lower()
+        os_val = (d.get("os") or t.get("os", "")).lower()
+        if mgr == "esxcli" or "kvm" in os_val or "storage" in os_val:
+            continue
+
+        node_commit = d.get("synced_commit", "")
+        if expected_commit and node_commit != expected_commit:
+            ssh_drift.append({"hostname": hname, "local": node_commit[:8] if node_commit else "NONE", "expected": expected_commit[:8]})
+
+        node_tok = d.get("token_sha", "")
+        if expected_token_sha and node_tok != expected_token_sha:
+            token_drift.append({"hostname": hname, "local": node_tok or "NONE", "expected": expected_token_sha})
+
+    return {
+        "ssh_drift": ssh_drift,
+        "token_drift": token_drift,
+        "expected_commit": expected_commit,
+        "expected_token_sha": expected_token_sha,
+    }
+
+
+def render_sync_drift_section(drift_data: dict):
+    """顯示需要更新 SSH Key 或 Gitea Token 的節點警示"""
+    if not drift_data:
+        return
+    ssh_drift = drift_data.get("ssh_drift", [])
+    token_drift = drift_data.get("token_drift", [])
+    if ssh_drift:
+        names = ", ".join([f"{x['hostname']}({x['local']})" for x in ssh_drift])
+        print(f"\033[1;33m⚠️  需更新 SSH Key (Secrets SHA 落後): {names} -> 請執行 `lab-ssh --sync-keys` 或派發 deploy-ssh-keys.yml\033[0m")
+    if token_drift:
+        names = ", ".join([f"{x['hostname']}({x['local']})" for x in token_drift])
+        print(f"\033[1;33m⚠️  需更新 Token (.gitea_token 落後或缺失): {names} -> 請執行 `sync-ops-tools -n dev,servers -f`\033[0m")
+
     col = "\033[1;31m" if hold_items else "\033[1;33m"
     title = "📦 Git 倉庫同步與防呆警示 (Git Repos Sync & Guard)"
     if box:
@@ -805,7 +877,7 @@ def render_git_watch_section(git_data: dict, box: bool = False):
         print(f"\033[1;33m⬇ Git 待拉取提醒: {names} 落後遠端，請適時執行 git pull。\033[0m")
 
 
-def render_dashboard_borderless(tools_data: dict, keys_data: dict, nodes_data: dict, audit_data: dict, probe_elapsed: float = 0.0, git_data: dict = None):
+def render_dashboard_borderless(tools_data: dict, keys_data: dict, nodes_data: dict, audit_data: dict, probe_elapsed: float = 0.0, git_data: dict = None, drift_data: dict = None):
     """極簡無外框表格模式 (Borderless Modern DevOps Table with i18n support)"""
     ver = tools_data["local_version"]
     ui_header(f"{t('status.header_title', 'OpenLabOps Cluster Status Dashboard (lab-status)')} v{ver}")
@@ -944,12 +1016,13 @@ def render_dashboard_borderless(tools_data: dict, keys_data: dict, nodes_data: d
         print(f"\n\033[32m{t('status.cluster_healthy', '🎉 叢集健康: 全網伺服器套件皆為最新版本且運作正常。')}\033[0m")
 
     render_git_watch_section(git_data, box=False)
+    render_sync_drift_section(drift_data)
 
 
-def render_dashboard(tools_data: dict, keys_data: dict, nodes_data: dict, audit_data: dict, probe_elapsed: float = 0.0, borderless: bool = False, git_data: dict = None):
+def render_dashboard(tools_data: dict, keys_data: dict, nodes_data: dict, audit_data: dict, probe_elapsed: float = 0.0, borderless: bool = False, git_data: dict = None, drift_data: dict = None):
     """渲染全彩終端狀態儀表板 (支援精準對齊外框與極簡無框模式)"""
     if borderless:
-        render_dashboard_borderless(tools_data, keys_data, nodes_data, audit_data, probe_elapsed, git_data=git_data)
+        render_dashboard_borderless(tools_data, keys_data, nodes_data, audit_data, probe_elapsed, git_data=git_data, drift_data=drift_data)
         return
 
     ver = tools_data["local_version"]
@@ -1102,6 +1175,7 @@ def render_dashboard(tools_data: dict, keys_data: dict, nodes_data: dict, audit_
         print(f"\n\033[32m{t('status.cluster_healthy', '🎉 叢集健康: 全網伺服器套件皆為最新版本且運作正常。')}\033[0m")
 
     render_git_watch_section(git_data, box=True)
+    render_sync_drift_section(drift_data)
 
 
 def render_debug_diagnostics(live_nodes_map: dict):
@@ -1337,6 +1411,7 @@ def main():
     nodes_data = check_nodes_and_packages(live_nodes_map)
     audit_data = audit_node_authorized_keys(ssot_keys, live_nodes_map)
     git_data = collect_git_watch_summary(live_nodes_map)
+    drift_data = collect_sync_drift_warnings(live_nodes_map)
 
     if args.json:
         result = {
@@ -1347,6 +1422,7 @@ def main():
             "authorized_keys_audit": audit_data,
             "nodes": nodes_data,
             "git_watch": git_data,
+            "sync_drift": drift_data,
         }
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return
@@ -1373,7 +1449,7 @@ def main():
         return
 
     # 預設採用無外框表格模式 (-t)，若管理者加上 -b / --box 則切換為卡片外框模式
-    render_dashboard(tools_data, keys_data, nodes_data, audit_data, probe_elapsed, borderless=not args.box, git_data=git_data)
+    render_dashboard(tools_data, keys_data, nodes_data, audit_data, probe_elapsed, borderless=not args.box, git_data=git_data, drift_data=drift_data)
 
     if args.debug:
         render_debug_diagnostics(live_nodes_map)
