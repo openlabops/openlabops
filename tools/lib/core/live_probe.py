@@ -431,8 +431,33 @@ if [ -n "$upg_samples" ]; then
     IFS=$old_ifs
 fi
 
-printf '{"keys":[%s],"upg_count":%d,"upg_samples":[%s],"fu_count":%d,"fu_sample":"%s","os":"%s","package_manager":"%s","reboot_required":%s,"reboot_reason":"%s"}\n' \
-    "$keys_json" "$upg_count" "$samples_json" "$fu_count" "$fu_sample" "$det_os" "$det_mgr" "$reboot_required" "$reboot_reason"
+synced_commit=""
+for _cf in /etc/openlab/last_synced_commit /etc/openlab/last_synced_commit; do
+    if [ -r "$_cf" ]; then
+        synced_commit=$(tr -d ' \r\n' < "$_cf" 2>/dev/null)
+        [ -n "$synced_commit" ] && break
+    fi
+done
+
+token_sha=""
+for _tf in /usr/local/etc/openlab/.gitea_token* /usr/local/etc/openlab/.gitea_token* /usr/local/bin/openlab/.gitea_token /usr/local/bin/openlab/.gitea_token "$HOME/.gitea_token"; do
+    if [ -r "$_tf" ]; then
+        _tv=$(tr -d ' \r\n' < "$_tf" 2>/dev/null)
+        if [ -n "$_tv" ]; then
+            if command -v sha256sum >/dev/null 2>&1; then
+                token_sha=$(printf '%s' "$_tv" | sha256sum | cut -c1-12)
+            elif command -v sha256 >/dev/null 2>&1; then
+                token_sha=$(printf '%s' "$_tv" | sha256 -q | cut -c1-12)
+            elif command -v openssl >/dev/null 2>&1; then
+                token_sha=$(printf '%s' "$_tv" | openssl dgst -sha256 | awk '{print $NF}' | cut -c1-12)
+            fi
+            [ -n "$token_sha" ] && break
+        fi
+    fi
+done
+
+printf '{"keys":[%s],"upg_count":%d,"upg_samples":[%s],"fu_count":%d,"fu_sample":"%s","os":"%s","package_manager":"%s","reboot_required":%s,"reboot_reason":"%s","synced_commit":"%s","token_sha":"%s"}\n' \
+    "$keys_json" "$upg_count" "$samples_json" "$fu_count" "$fu_sample" "$det_os" "$det_mgr" "$reboot_required" "$reboot_reason" "$synced_commit" "$token_sha"
 '''
 
 
