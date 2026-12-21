@@ -21,9 +21,10 @@
 | **[INV-07]** | **Canonical Key Roles** | Canonical neutral roles (`ansible`, `user`, `git`) mapped to site keys (`ansible.key`, `id_user.key`, `git.key`). |
 | **[INV-08]** | **Non-Destructive Safe Evolution** | Preserves user configurations and maintains backward compatibility. |
 | **[INV-09]** | **Production-Tool Verification** | Integration tests drive official production tools directly (`bin/lab-init`, `bin/lab-node`). |
-| **[INV-10]** | **Spec-First Pipeline** | Align documentation first, update schemas, then write code. |
+| **[INV-10]** | **Spec-First Pipeline & Whiteboard Lifecycle** | Digest root `WHITEBOARD.md` into formal `docs/` (bilingual `zh-TW` / `en`) first and clear/reset it **only after explicit user confirmation**; then update `schema/*.cue` (validated with `cue eval` / `cue vet`) before writing code. |
 | **[INV-11]** | **Zero Repo Pollution** | All intermediate artifacts from tests and builds reside in `/tmp/` and are purged on exit. |
 | **[INV-12]** | **Zero-Leakage Sanitization Gate** | Distilled repository and generated manifests must contain zero private infrastructure identifiers, credentials, or duplicate placeholder CIDRs. |
+| **[INV-13]** | **No Silent Error Swallowing** | Never hide failures with bare `except: pass` or silent suppression; surface structured errors/warnings cleanly. |
 
 ---
 
