@@ -25,6 +25,7 @@
 | **[INV-11]** | **Zero Repo Pollution** | All intermediate artifacts from tests and builds reside in `/tmp/` and are purged on exit. |
 | **[INV-12]** | **Zero-Leakage Sanitization Gate** | Distilled repository and generated manifests must contain zero private infrastructure identifiers, credentials, or duplicate placeholder CIDRs. |
 | **[INV-13]** | **No Silent Error Swallowing** | Never hide failures with bare `except: pass` or silent suppression; surface structured errors/warnings cleanly. |
+| **[INV-14]** | **L0 / L1 / L2 / L3 Layering** | **L0** pure atomic core (zero I/O/UI) → **L1** orchestration/business logic → **L2** single-purpose CLI/API interface → **L3** integrated TUI/Web UI calling L1/L2/API only. |
 
 ---
 
