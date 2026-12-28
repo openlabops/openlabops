@@ -8,6 +8,7 @@ L1 聯邦倉儲建置模組 (engine/ops/fed.py)
 
 import base64
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -219,8 +220,8 @@ def provision_gitea_ci_bot(
             )
             with gitea_urlopen(add_team_req, timeout=5, ops_dir=base):
                 pass
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).debug("Failed adding %s to team %s: %s", bot_user, team_id, exc)
 
     # 3. 簽發 ci-bot 專用受限 Token（最小權限：Gitea Actions dispatch 需 write:repository，讀取組織團隊需 read:organization）
     token_name = f"{repo_prefix}-ci-token-{int(time.time())}"
@@ -242,8 +243,8 @@ def provision_gitea_ci_bot(
             if resp.status in (200, 201):
                 data = json.loads(resp.read().decode("utf-8"))
                 ci_token = data.get("sha1", data.get("token", ""))
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).debug("Admin token minting for %s failed, falling back to user auth: %s", bot_user, exc)
 
     if not ci_token:
         bot_auth = base64.b64encode(f"{bot_user}:{bot_password}".encode("utf-8")).decode("ascii")
@@ -262,8 +263,8 @@ def provision_gitea_ci_bot(
                 if resp.status in (200, 201):
                     data = json.loads(resp.read().decode("utf-8"))
                     ci_token = data.get("sha1", data.get("token", ""))
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("User token minting for %s failed: %s", bot_user, exc)
 
     # 4. 自動寫入本機 Token 檔案 (0600, atomic os.open)
     if ci_token:
@@ -292,8 +293,8 @@ def provision_gitea_ci_bot(
                 u_path.parent.mkdir(parents=True, exist_ok=True)
                 u_path.write_text(base_url.strip() + "\n", encoding="utf-8")
                 u_path.chmod(0o644)
-            except Exception:
-                pass
+            except OSError as exc:
+                logging.getLogger(__name__).debug("Could not write Gitea URL file %s: %s", u_path, exc)
 
         tools_cfg = tools_config_path
         if tools_cfg and tools_cfg.exists():
@@ -307,8 +308,8 @@ def provision_gitea_ci_bot(
                 g_repos["configs"] = f"{repo_prefix}-configs"
                 g_repos["secrets"] = f"{repo_prefix}-secrets"
                 tools_cfg.write_text(json.dumps(cfg_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            except Exception:
-                pass
+            except (OSError, ValueError) as exc:
+                logging.getLogger(__name__).warning("Could not update tools config %s: %s", tools_cfg, exc)
 
         return True, ci_token
 
