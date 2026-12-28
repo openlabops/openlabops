@@ -222,9 +222,9 @@ def provision_gitea_ci_bot(
     except Exception:
         pass
 
-    # 3. 簽發 ci-bot 專用受限 Token
+    # 3. 簽發 ci-bot 專用受限 Token（最小權限：Gitea Actions dispatch 需 write:repository，讀取組織團隊需 read:organization）
     token_name = f"{repo_prefix}-ci-token-{int(time.time())}"
-    token_payload = json.dumps({"name": token_name, "scopes": ["all"]}).encode("utf-8")
+    token_payload = json.dumps({"name": token_name, "scopes": ["write:repository", "read:organization"]}).encode("utf-8")
 
     ci_token = ""
     admin_token_req = urllib.request.Request(
@@ -276,14 +276,14 @@ def provision_gitea_ci_bot(
                 cur_user = pwd.getpwuid(os.getuid()).pw_name
                 subprocess.run(["sudo", "mkdir", "-p", str(sys_token_file.parent)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 subprocess.run(
-                    ["sudo", "tee", str(sys_token_file)],
-                    input=(ci_token.strip() + "\n").encode("utf-8"),
+                    ["sudo", "install", "-m", "0600", "-o", cur_user, "/dev/null", str(sys_token_file)],
                     check=True,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
-                subprocess.run(["sudo", "chown", cur_user, str(sys_token_file)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(["sudo", "chmod", "0600", str(sys_token_file)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                fd = os.open(str(sys_token_file), os.O_WRONLY | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(ci_token.strip() + "\n")
             except Exception as e:
                 _default_emit(emit, f"    [!] Warning: Could not write {sys_token_file}: {e}")
 

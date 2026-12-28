@@ -54,6 +54,15 @@ def get_push_allowed_subnets(ops_dir: Optional[Path] = None) -> str:
     return "192.168.1.0/24" if is_openlab_mode(base) else "192.168.1.0/24,10.140.0.0/24"
 
 
+import re
+
+_SAFE_USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+
+
+def is_safe_username(username: str) -> bool:
+    return bool(username and _SAFE_USERNAME_RE.match(username))
+
+
 def revoke_remote_management_key(
     host: str,
     target_user: Optional[str] = None,
@@ -64,7 +73,11 @@ def revoke_remote_management_key(
     連線至遠端節點，自其 ~/.ssh/authorized_keys 中收回管理端公鑰（解除管控）。
     100% 原生 Python 標準庫調用 OpenSSH。
     """
+    if not is_safe_hostname(str(host)):
+        return False
     target_user = target_user or get_default_target_user(ops_dir or OPS_DIR)
+    if not is_safe_username(str(target_user)):
+        return False
     pubkeys_to_revoke = []
     for cand in [
         Path.home() / ".ssh" / f"{target_user}.pub",
@@ -118,7 +131,7 @@ def revoke_remote_management_key(
     ]
     if priv_key:
         ssh_cmd.extend(["-i", str(priv_key)])
-    ssh_cmd.extend([f"{target_user}@{host}", remote_sh])
+    ssh_cmd.extend(["--", f"{target_user}@{host}", remote_sh])
 
     try:
         res = subprocess.run(ssh_cmd, capture_output=True, text=True, timeout=timeout + 2)
@@ -142,11 +155,13 @@ def decommission_node(
     def emit(msg: str) -> None:
         if callback:
             callback(msg)
-        else:
-            print(msg)
 
     if not is_safe_hostname(str(target)):
         emit(f"[✗] Error: Invalid target hostname '{target}'.")
+        return False
+
+    if target_user is not None and not is_safe_username(str(target_user)):
+        emit(f"[✗] Error: Invalid target username '{target_user}'.")
         return False
 
     target_file = None

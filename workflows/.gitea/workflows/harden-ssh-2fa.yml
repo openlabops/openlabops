@@ -20,6 +20,25 @@ jobs:
         shell: sh
 
     steps:
+      - name: Validate dispatch inputs
+        shell: sh
+        env:
+          TARGET_HOSTS: ${{ inputs.target_hosts }}
+          ADMIN_2FA_STATE: ${{ inputs.admin_2fa_state }}
+        run: |
+          if [ -n "$TARGET_HOSTS" ]; then
+            if ! printf "%s" "$TARGET_HOSTS" | grep -Eq '^[a-zA-Z0-9._,:-]+$' || printf "%s" "$TARGET_HOSTS" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input TARGET_HOSTS: $TARGET_HOSTS" >&2
+              exit 1
+            fi
+          fi
+          if [ -n "$ADMIN_2FA_STATE" ]; then
+            if ! printf "%s" "$ADMIN_2FA_STATE" | grep -Eq '^(present|absent|enabled|disabled|true|false)$' || printf "%s" "$ADMIN_2FA_STATE" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input ADMIN_2FA_STATE: $ADMIN_2FA_STATE" >&2
+              exit 1
+            fi
+          fi
+
       - name: 檢出工作流倉庫 (Self Checkout)
         run: |
           if ! command -v git >/dev/null 2>&1; then

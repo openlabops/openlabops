@@ -20,6 +20,25 @@ jobs:
         shell: sh
 
     steps:
+      - name: Validate dispatch inputs
+        shell: sh
+        env:
+          TARGET_HOSTS: ${{ inputs.target_hosts }}
+          ENDPOINT_NAME: ${{ inputs.endpoint_name }}
+        run: |
+          if [ -n "$TARGET_HOSTS" ]; then
+            if ! printf "%s" "$TARGET_HOSTS" | grep -Eq '^[a-zA-Z0-9._,:-]+$' || printf "%s" "$TARGET_HOSTS" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input TARGET_HOSTS: $TARGET_HOSTS" >&2
+              exit 1
+            fi
+          fi
+          if [ -n "$ENDPOINT_NAME" ]; then
+            if ! printf "%s" "$ENDPOINT_NAME" | grep -Eq '^[a-zA-Z0-9._-]+$' || printf "%s" "$ENDPOINT_NAME" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input ENDPOINT_NAME: $ENDPOINT_NAME" >&2
+              exit 1
+            fi
+          fi
+
       - name: 檢出工作流倉庫 (Self Checkout)
         run: |
           if ! command -v git >/dev/null 2>&1; then

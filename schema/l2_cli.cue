@@ -61,3 +61,51 @@ package schema
 	count: #NonNegInt
 	steps: [...#SetupStepItem]
 }
+
+#EngineApiError: {
+	code:    #NonEmptyString
+	message: string
+}
+
+#EngineApiResponse: {
+	ok:     bool
+	action: #NonEmptyString
+	data:   _
+	error:  null | #EngineApiError
+}
+
+#PullOutput: {
+	ok:            bool
+	dry_run?:      bool
+	repo?:         string
+	branch?:       string
+	playbook?:     string
+	key?:          string
+	venv?:         string
+	sparse_paths?: [...string]
+	git_commands?: [...[...string]]
+	ansible_command?: [...string]
+	synced_stamp?: string
+	stamp_written?: bool
+	error?:        string
+	step?:         string
+}
+
+#ExportSummary: {
+	copy_count:    #NonNegInt
+	skip_count:    #NonNegInt
+	exclude_count: #NonNegInt
+}
+
+#ExportOutput: {
+	ok:         bool
+	profile:    #SafeName
+	target_dir: #NonEmptyString
+	dry_run:    bool
+	summary:    #ExportSummary
+	entries: [...{
+		path:   string
+		action: "copy" | "skip" | "exclude"
+		reason: string
+	}]
+}

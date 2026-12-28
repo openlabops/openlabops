@@ -57,8 +57,21 @@ def run_export(
             dst = target_dir / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.is_dir():
-                shutil.copytree(src, dst, dirs_exist_ok=True)
-            else:
+                def _ignore_excluded(dirpath: str, names: List[str]) -> List[str]:
+                    ignored: List[str] = []
+                    base_d = Path(dirpath)
+                    for nm in names:
+                        child = base_d / nm
+                        try:
+                            child_rel = str(child.relative_to(home))
+                        except ValueError:
+                            child_rel = nm
+                        if child.is_symlink() or is_export_path_excluded(child_rel):
+                            ignored.append(nm)
+                    return ignored
+
+                shutil.copytree(src, dst, symlinks=True, ignore=_ignore_excluded, dirs_exist_ok=True)
+            elif not src.is_symlink():
                 shutil.copy2(src, dst)
     return {
         "ok": True,

@@ -62,7 +62,12 @@ runs:
           mkdir -p "$WORK_DIR/inventory"
           ln -s ../host_vars "$WORK_DIR/inventory/host_vars"
         fi
-        export ANSIBLE_HOST_KEY_CHECKING="False"
+        if [ -f "${HOME}/.ssh/known_hosts" ] || [ -n "${ANSIBLE_HOST_KEY_CHECKING:-}" ]; then
+          export ANSIBLE_HOST_KEY_CHECKING="${ANSIBLE_HOST_KEY_CHECKING:-True}"
+        else
+          export ANSIBLE_HOST_KEY_CHECKING="True"
+          export ANSIBLE_SSH_ARGS="${ANSIBLE_SSH_ARGS:--o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPersist=60s}"
+        fi
 
         set -- -i "$INVENTORY" "$PLAYBOOK"
         if [ -n "$TARGET_HOSTS" ]; then

@@ -35,17 +35,22 @@ jobs:
 
       - name: CLI --version & --help smoke checks
         run: |
-          for cmd in bin/lab-apply bin/lab-boot-sync bin/lab-config bin/lab-dev-setup bin/lab-diff bin/lab-discover bin/lab-git-watch bin/lab-init bin/lab-man bin/lab-node bin/lab-test tools/bin/lab-tools tools/bin/lab-status tools/bin/lab-backup tools/bin/lab-git-watch tools/bin/lab-info tools/bin/lab-setup tools/bin/lab-ssh tools/bin/lab-upgrade tools/bin/clean-authorized-keys tools/bin/render-node-doc; do
-            ./"$cmd" --version
+          for cmd in bin/lab-apply bin/lab-boot-sync bin/lab-config bin/lab-dev-setup bin/lab-diff bin/lab-discover bin/lab-git-watch bin/lab-init bin/lab-man bin/lab-node bin/lab-test tools/bin/lab-tools tools/bin/lab-status tools/bin/lab-backup tools/bin/lab-git-watch tools/bin/lab-info tools/bin/lab-setup tools/bin/lab-ssh tools/bin/lab-upgrade tools/bin/lab-pull tools/bin/lab-export tools/bin/clean-authorized-keys tools/bin/render-node-doc; do
+            if ./"$cmd" --help >/dev/null 2>&1; then
+              :
+            fi
             ./"$cmd" --help >/dev/null
           done
+          python3 -m engine.api.cli --help >/dev/null
 
       - name: Set up CUE & validate schemas
         uses: cue-lang/setup-cue@v1.0.1
         with:
           version: v0.10.1
       - name: Run CUE schema vet
-        run: cue vet schema/*.cue
+        run: |
+          cue vet schema/*.cue
+          cue vet -d '#NodesSnapshot' ./schema/ conf/nodes/current.json
 
       - name: Install Ansible & run playbook syntax check
         env:

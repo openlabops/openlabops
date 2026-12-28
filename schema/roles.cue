@@ -3,7 +3,7 @@ package schema
 // OpenLabOps Ansible Roles & Orchestration Contract Specification
 // Models the 6 pure stateless generic Linux server roles.
 
-#RoleName: "baseline" | "users" | "dotfiles" | "tools" | "docker_runtime" | "ssh_keys"
+#RoleName: "baseline" | "users" | "dotfiles" | "tools" | "docker_runtime" | "ssh_keys" | "kde_profile"
 
 #AnsibleRole: {
 	name:        #RoleName
@@ -53,6 +53,13 @@ package schema
 		description: "Three-phase zero-downtime key rotation"
 		supported_targets: ["dev", "servers", "desktops"]
 		allowed_tags: ["add_new_key", "verify_new_key", "remove_old_key", "rotate_keys", "update_commit_stamp"]
+	}
+
+	kde_profile: #AnsibleRole & {
+		name:        "kde_profile"
+		description: "Symmetric Push/Pull KDE Plasma declarative profile alignment (kwriteconfig6, layout.js, konsole)"
+		supported_targets: ["desktops"]
+		allowed_tags: ["kde", "kde_profile", "desktop"]
 	}
 }
 

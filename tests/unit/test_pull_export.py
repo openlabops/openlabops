@@ -63,7 +63,7 @@ class TestPullAndExport(unittest.TestCase):
         self.assertEqual(len(cmds), 4)
         self.assertIn("--depth", cmds[0])
         self.assertIn("--filter=blob:none", cmds[0])
-        self.assertEqual(cmds[2], ["git", "-C", "/tmp/r", "sparse-checkout", "set", "ansible/playbooks", "ansible/roles"])
+        self.assertEqual(cmds[2], ["git", "-C", "/tmp/r", "sparse-checkout", "set", "--", "ansible/playbooks", "ansible/roles"])
 
         dry = lab_pull.execute_pull(
             repo_url="gitea.lab:OpenLabOps/openlab-operations.git",
@@ -74,6 +74,29 @@ class TestPullAndExport(unittest.TestCase):
         self.assertTrue(dry["ok"])
         self.assertTrue(dry["dry_run"])
         self.assertEqual(dry["venv"], "/usr/local/bin/openlab/venv")
+
+        trav = lab_pull.execute_pull(
+            repo_url="gitea.lab:OpenLabOps/openlab-operations.git",
+            playbook_rel="../../tmp/evil.yml",
+            key_path=Path("/tmp/git-test.key"),
+            dry_run=True,
+        )
+        self.assertFalse(trav["ok"])
+
+        flag_inj = lab_pull.execute_pull(
+            repo_url="--upload-pack=id",
+            playbook_rel="ansible/playbooks/desktop-kde-setup.yml",
+            key_path=Path("/tmp/git-test.key"),
+            dry_run=True,
+        )
+        self.assertFalse(flag_inj["ok"])
+
+        with self.assertRaises(ValueError):
+            lab_pull.build_sparse_clone_commands(
+                "gitea.lab:OpenLabOps/openlab-operations.git",
+                Path("/tmp/r"),
+                sparse_paths=("../escape",),
+            )
 
 
 if __name__ == "__main__":

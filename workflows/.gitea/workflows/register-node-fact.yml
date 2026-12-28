@@ -23,6 +23,25 @@ jobs:
         shell: sh
 
     steps:
+      - name: Validate dispatch inputs
+        shell: sh
+        env:
+          OP_ACTION: ${{ inputs.action }}
+          OP_HOST: ${{ inputs.hostname }}
+        run: |
+          if [ -n "$OP_ACTION" ]; then
+            if ! printf "%s" "$OP_ACTION" | grep -Eq '^[a-zA-Z0-9_-]+$' || printf "%s" "$OP_ACTION" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input OP_ACTION: $OP_ACTION" >&2
+              exit 1
+            fi
+          fi
+          if [ -n "$OP_HOST" ]; then
+            if ! printf "%s" "$OP_HOST" | grep -Eq '^[a-zA-Z0-9._-]+$' || printf "%s" "$OP_HOST" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input OP_HOST: $OP_HOST" >&2
+              exit 1
+            fi
+          fi
+
       - name: 檢出工作流倉庫 (Self Checkout)
         run: |
           if ! command -v git >/dev/null 2>&1; then

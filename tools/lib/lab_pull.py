@@ -50,14 +50,21 @@ def build_sparse_clone_commands(
     use_partial_filter: bool = True,
 ) -> List[List[str]]:
     """純函式：組裝 --depth 1 + --single-branch + sparse-checkout 指令序列。"""
+    if not repo_url or repo_url.startswith("-"):
+        raise ValueError(f"Invalid repo_url: {repo_url!r}")
+    if not branch or branch.startswith("-"):
+        raise ValueError(f"Invalid branch: {branch!r}")
+    for sp in sparse_paths:
+        if not sp or sp.startswith("-") or ".." in Path(sp).parts:
+            raise ValueError(f"Invalid sparse path: {sp!r}")
     clone_cmd = ["git", "clone", "--depth", "1", "--single-branch", "--branch", branch]
     if use_partial_filter:
         clone_cmd.append("--filter=blob:none")
-    clone_cmd.extend(["--no-checkout", repo_url, str(dest_dir)])
+    clone_cmd.extend(["--no-checkout", "--", repo_url, str(dest_dir)])
     return [
         clone_cmd,
         ["git", "-C", str(dest_dir), "sparse-checkout", "init", "--cone"],
-        ["git", "-C", str(dest_dir), "sparse-checkout", "set", *sparse_paths],
+        ["git", "-C", str(dest_dir), "sparse-checkout", "set", "--", *sparse_paths],
         ["git", "-C", str(dest_dir), "checkout"],
     ]
 
@@ -73,8 +80,7 @@ def build_playbook_command(
     if check_mode:
         cmd.append("--check")
     if extra_vars:
-        for k, v in extra_vars.items():
-            cmd.extend(["-e", f"{k}={v}"])
+        cmd.extend(["-e", json.dumps(extra_vars, ensure_ascii=False)])
     return cmd
 
 
@@ -106,7 +112,14 @@ def execute_pull(
     if target_user:
         extra_vars["target_user"] = target_user
 
-    clone_cmds = build_sparse_clone_commands(repo_url, Path("<TMP_REPO>"), branch=branch, sparse_paths=sparse_paths)
+    pb_rel_path = Path(playbook_rel)
+    if pb_rel_path.is_absolute() or ".." in pb_rel_path.parts or playbook_rel.startswith("-"):
+        return {"ok": False, "error": f"Invalid playbook path (traversal rejected): {playbook_rel}"}
+
+    try:
+        clone_cmds = build_sparse_clone_commands(repo_url, Path("<TMP_REPO>"), branch=branch, sparse_paths=sparse_paths)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
     pb_cmd = build_playbook_command(Path("<TMP_REPO>") / playbook_rel, venv_dir=venv_dir, extra_vars=extra_vars, check_mode=check_mode)
 
     if dry_run:
@@ -138,7 +151,9 @@ def execute_pull(
             if res.returncode != 0:
                 return {"ok": False, "error": res.stderr.strip() or res.stdout.strip(), "step": " ".join(cmd)}
 
-        pb_full = repo_dir / playbook_rel
+        pb_full = (repo_dir / playbook_rel).resolve()
+        if not pb_full.is_relative_to(repo_dir.resolve()):
+            return {"ok": False, "error": f"Playbook escapes repository root: {playbook_rel}"}
         if not pb_full.exists():
             return {"ok": False, "error": f"Playbook not found after sparse checkout: {playbook_rel}"}
 

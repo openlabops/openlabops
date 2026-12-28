@@ -56,17 +56,20 @@ runs:
 
         mkdir -p "$DEST"
         echo "📦 [Action: checkout-federation] Cloning repositories from ${PROTO}://${HOST}${PORT_STR}/${ORG}..."
+        AUTH_B64="$(printf 'oauth2:%s' "$TOKEN" | base64 | tr -d '\n')"
+        AUTH_HEADER="Authorization: Basic ${AUTH_B64}"
 
         for repo in $REPOS; do
           TARGET_PATH="${DEST}/${repo}"
+          REPO_URL="${PROTO}://${HOST}${PORT_STR}/${ORG}/${repo}.git"
           if [ -d "$TARGET_PATH/.git" ]; then
             echo "  [•] Repository ${repo} already exists at ${TARGET_PATH}, fetching updates..."
-            git -C "$TARGET_PATH" fetch --depth "$DEPTH" origin
+            git -c "http.extraheader=${AUTH_HEADER}" -C "$TARGET_PATH" fetch --depth "$DEPTH" origin
             git -C "$TARGET_PATH" reset --hard FETCH_HEAD >/dev/null 2>&1 || true
           else
             echo "  [•] Cloning ${repo} into ${TARGET_PATH} (depth: ${DEPTH})..."
             rm -rf "$TARGET_PATH"
-            if git clone --quiet --depth "$DEPTH" "${PROTO}://oauth2:${TOKEN}@${HOST}${PORT_STR}/${ORG}/${repo}.git" "$TARGET_PATH" 2>/dev/null; then
+            if git -c "http.extraheader=${AUTH_HEADER}" clone --quiet --depth "$DEPTH" "$REPO_URL" "$TARGET_PATH" 2>/dev/null; then
               :
             else
               case "$repo" in
@@ -76,12 +79,12 @@ runs:
                   OPS_REPO="${PREFIX}-operations"
                   OPS_PATH="${DEST}/${OPS_REPO}"
                   if [ ! -d "$OPS_PATH/.git" ]; then
-                    git clone --quiet --depth "$DEPTH" "${PROTO}://oauth2:${TOKEN}@${HOST}${PORT_STR}/${ORG}/${OPS_REPO}.git" "$OPS_PATH"
+                    git -c "http.extraheader=${AUTH_HEADER}" clone --quiet --depth "$DEPTH" "${PROTO}://${HOST}${PORT_STR}/${ORG}/${OPS_REPO}.git" "$OPS_PATH"
                   fi
                   ln -sfn "${OPS_PATH}/${SFX}" "$TARGET_PATH"
                   ;;
                 *)
-                  git clone --quiet --depth "$DEPTH" "${PROTO}://oauth2:${TOKEN}@${HOST}${PORT_STR}/${ORG}/${repo}.git" "$TARGET_PATH"
+                  git -c "http.extraheader=${AUTH_HEADER}" clone --quiet --depth "$DEPTH" "$REPO_URL" "$TARGET_PATH"
                   ;;
               esac
             fi

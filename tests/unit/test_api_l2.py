@@ -119,6 +119,45 @@ class TestApiL2(unittest.TestCase):
         self.assertEqual(code, 404)
         self.assertEqual(nf["error"]["code"], "UNKNOWN_ACTION")
 
+        code, unauth = api_http.dispatch_http_request(
+            "GET",
+            "/api/v1/defaults",
+            expected_token="secret-tok",
+            auth_token="wrong",
+        )
+        self.assertEqual(code, 401)
+        self.assertEqual(unauth["error"]["code"], "UNAUTHORIZED")
+
+        code, authed = api_http.dispatch_http_request(
+            "GET",
+            "/api/v1/defaults",
+            expected_token="secret-tok",
+            auth_token="secret-tok",
+        )
+        self.assertEqual(code, 200)
+        self.assertTrue(authed["ok"])
+
+        code, forb = api_http.dispatch_http_request(
+            "POST",
+            "/api/v1/fed-diff",
+            body={"base_dir": "/etc", "prefix1": "a", "prefix2": "b"},
+        )
+        self.assertEqual(code, 403)
+        self.assertEqual(forb["error"]["code"], "FORBIDDEN_PATH")
+
+        self.assertFalse(api_http._is_valid_host_header("evil.example.com:8787"))
+        self.assertTrue(api_http._is_valid_host_header("127.0.0.1:8787"))
+        self.assertTrue(api_http._is_valid_host_header("localhost:8787"))
+
+    def test_node_target_user_validation(self):
+        self.assertTrue(cli.node.is_safe_username("labadmin"))
+        self.assertFalse(cli.node.is_safe_username("-oProxyCommand=id"))
+        self.assertFalse(cli.node.is_safe_username("../../etc/passwd"))
+        self.assertFalse(cli.node.revoke_remote_management_key("srv1", target_user="-oProxyCommand=id"))
+        logs = []
+        self.assertFalse(cli.node.decommission_node("srv1", target_user="../../etc", callback=logs.append))
+        self.assertTrue(any("Invalid target username" in m for m in logs))
+
 
 if __name__ == "__main__":
     unittest.main()

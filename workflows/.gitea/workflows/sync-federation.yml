@@ -16,6 +16,18 @@ jobs:
         shell: sh
 
     steps:
+      - name: Validate dispatch inputs
+        shell: sh
+        env:
+          SRC_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
+        run: |
+          if [ -n "$SRC_BRANCH" ]; then
+            if ! printf "%s" "$SRC_BRANCH" | grep -Eq '^[a-zA-Z0-9._/-]+$' || printf "%s" "$SRC_BRANCH" | grep -q '\.\.'; then
+              echo "[ERROR] Invalid input SRC_BRANCH: $SRC_BRANCH" >&2
+              exit 1
+            fi
+          fi
+
       - name: 準備基礎環境 (Git & Python3)
         run: |
           if ! command -v git >/dev/null 2>&1; then
