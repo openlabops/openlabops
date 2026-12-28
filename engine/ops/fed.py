@@ -83,8 +83,8 @@ def provision_gitea_ci_bot(
         with gitea_urlopen(user_req, timeout=5, ops_dir=base) as resp:
             if resp.status == 200:
                 json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 86, _exc)
 
     # 1. 建立或確認 ci-bot 使用者
     create_user_payload = json.dumps({
@@ -126,10 +126,10 @@ def provision_gitea_ci_bot(
                 )
                 with gitea_urlopen(patch_req, timeout=5, ops_dir=base):
                     pass
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 129, _exc)
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 131, _exc)
 
     # 2. 加入組織並自 Owners 移除
     try:
@@ -140,8 +140,8 @@ def provision_gitea_ci_bot(
         )
         with gitea_urlopen(org_member_req, timeout=5, ops_dir=base):
             pass
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 143, _exc)
 
     try:
         teams_req = urllib.request.Request(
@@ -162,11 +162,11 @@ def provision_gitea_ci_bot(
                         try:
                             with gitea_urlopen(del_owner_req, timeout=5, ops_dir=base):
                                 pass
-                        except Exception:
-                            pass
+                        except Exception as _exc:
+                            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 165, _exc)
                         break
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 168, _exc)
 
     bot_team_id = None
     try:
@@ -210,8 +210,8 @@ def provision_gitea_ci_bot(
             try:
                 with gitea_urlopen(add_repo_req, timeout=5, ops_dir=base):
                     pass
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 213, _exc)
 
             add_team_req = urllib.request.Request(
                 f"{base_url}/api/v1/teams/{bot_team_id}/members/{bot_user}",
@@ -340,8 +340,8 @@ def provision_gitea_master_token(
             if resp.status == 200:
                 u_data = json.loads(resp.read().decode("utf-8"))
                 actual_username = u_data.get("username", u_data.get("login", gitea_user))
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 343, _exc)
 
     token_name = f"{repo_prefix}-master-token-{int(time.time())}"
     token_payload = json.dumps({"name": token_name, "scopes": ["all"]}).encode("utf-8")
@@ -380,8 +380,8 @@ def provision_gitea_master_token(
         try:
             with gitea_urlopen(secret_req, timeout=5, ops_dir=base):
                 pass
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 383, _exc)
 
         parsed_b = urllib.parse.urlparse(base_url)
         ghost = parsed_b.netloc or parsed_b.hostname or get_default_gitea_host(base)
@@ -396,8 +396,8 @@ def provision_gitea_master_token(
             try:
                 with gitea_urlopen(s_req, timeout=5, ops_dir=base):
                     pass
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 399, _exc)
             var_req = urllib.request.Request(
                 f"{base_url}/api/v1/orgs/{org_name}/actions/variables/{var_k}",
                 data=json.dumps({"value": var_v}).encode("utf-8"),
@@ -407,8 +407,8 @@ def provision_gitea_master_token(
             try:
                 with gitea_urlopen(var_req, timeout=5, ops_dir=base):
                     pass
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 410, _exc)
 
         return True, "MASTER_TOKEN registered"
 
@@ -816,6 +816,6 @@ def fetch_gitea_runner_token(
                     token = t_data.get("token", "")
                     if token:
                         return str(token)
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/fed.py", 819, _exc)
     return ""

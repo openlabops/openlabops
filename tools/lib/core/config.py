@@ -2,6 +2,7 @@
 # OpenLabOps Tools Central Configuration Loader
 # Zero-dependency standard library loader for tools.config.json
 
+import logging
 import os
 import re
 import sys
@@ -73,8 +74,8 @@ def get_gitea_url() -> str:
                 u = uc.read_text(encoding="utf-8").strip()
                 if u:
                     return u.rstrip("/")
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 76, _exc)
 
     # 3. Explicit configuration from tools.config.json
     cfg_url = load_config().get("gitea", {}).get("url")
@@ -119,8 +120,8 @@ def get_gitea_url() -> str:
                 if gp_host:
                     port_str = f":{gp_port}" if gp_port and gp_port not in ("80", "443") else ""
                     return f"http://{gp_host}{port_str}"
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 122, _exc)
 
     return cfg_url or "http://gitea.lab"
 
@@ -147,8 +148,8 @@ def get_git_origin_info() -> tuple:
                 m = re.search(r'[:/]([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+?)(?:\.git)?$', url)
                 if m:
                     return m.group(1), m.group(2)
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 150, _exc)
     return "", ""
 
 
@@ -200,8 +201,8 @@ def get_manifest_value(section: str, key: str) -> str:
                     val = stripped.split(":", 1)[1]
                     res = parse_scalar(val)
                     return "" if res is None else str(res)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 203, _exc)
     return ""
 
 
@@ -576,8 +577,8 @@ def _build_manifest_meta_maps() -> tuple:
                 mip = str(m.get("ip", "")).strip()
                 if mip:
                     meta_by_ip[mip] = rec
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 579, _exc)
     return meta_by_key, meta_by_ip
 
 
@@ -634,8 +635,8 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
                 data = json.loads(nf.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
                     node_items.append(data)
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 637, _exc)
 
     # 若無單獨節點事實檔，比對遠端與本機快取 (一樣不重抓，不一樣自動同步)
     if not node_items and include_remote_cache:
@@ -644,8 +645,8 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
             synced_nodes, _, _ = sync_remote_node_cache_if_needed()
             if isinstance(synced_nodes, list) and synced_nodes:
                 node_items = synced_nodes
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 647, _exc)
 
     # 備援：讀本機 current.json
     if not node_items and nodes_dir.exists():
@@ -655,8 +656,8 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
                 data = json.loads(cur_snap.read_text(encoding="utf-8"))
                 if isinstance(data, list):
                     node_items = data
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 658, _exc)
 
     def _convert_node_items_to_targets(raw_items: list) -> list:
         deduped_items = {}
@@ -748,7 +749,7 @@ def get_cluster_targets(include_remote_cache: bool = True) -> list:
                     dynamic_targets = _convert_node_items_to_targets(nodes)
                     if dynamic_targets:
                         return dynamic_targets
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/config.py", 751, _exc)
 
     return static_targets

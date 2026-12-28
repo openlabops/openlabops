@@ -4,6 +4,7 @@ L1 原生 PTY/SSH 與 Day-0 清單解析模組 (engine/ops/ssh_pty.py)
 從 engine/onboard.py 抽離，零外部相依 (100% Python 標準庫)。
 """
 
+import logging
 import fcntl
 import getpass
 import os
@@ -45,8 +46,8 @@ def execute_pty_ssh(
         attrs = termios.tcgetattr(slave)
         attrs[3] = attrs[3] & ~termios.ECHO
         termios.tcsetattr(slave, termios.TCSANOW, attrs)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 48, _exc)
 
     pid = os.fork()
 
@@ -55,8 +56,8 @@ def execute_pty_ssh(
         os.setsid()
         try:
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 58, _exc)
 
         os.dup2(slave, 0)
         os.dup2(slave, 1)
@@ -132,13 +133,13 @@ def execute_pty_ssh(
                             os.write(master, pw.encode("utf-8") + b"\n")
                             sent_passphrase = True
                             continue
-                    except (KeyboardInterrupt, EOFError):
-                        pass
+                    except (KeyboardInterrupt, EOFError) as _exc:
+                        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 135, _exc)
                 output_chunks.append("\n[ERROR: KEY_PASSPHRASE_REQUIRED] SSH 私鑰設有 Passphrase 保護，請改用無密碼私鑰或先將金鑰載入 ssh-agent。\n")
                 try:
                     os.write(master, b"\n")
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 140, _exc)
                 break
 
             if any(p in text.lower() for p in ["'s password:", "password:"]) and "[sudo]" not in text.lower():
@@ -156,15 +157,15 @@ def execute_pty_ssh(
                         output_chunks.append("\n[ERROR: SSH_PASSWORD_REQUIRED] SSH 登入需要密碼，維運者取消輸入。\n")
                         try:
                             os.write(master, b"\x03\n")
-                        except Exception:
-                            pass
+                        except Exception as _exc:
+                            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 159, _exc)
                         break
                 elif not password:
                     output_chunks.append("\n[ERROR: SSH_PASSWORD_REQUIRED] SSH 登入需要密碼，請提供密碼或指定已授權之 SSH 私鑰。\n")
                     try:
                         os.write(master, b"\x03\n")
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 166, _exc)
                     break
 
             if any(p in text.lower() for p in ["[sudo] password for", "password for "]):
@@ -182,15 +183,15 @@ def execute_pty_ssh(
                         output_chunks.append("\n[ERROR: SUDO_PASSWORD_REQUIRED] Sudo 提權需要密碼，維運者取消輸入。\n")
                         try:
                             os.write(master, b"\x03\n")
-                        except Exception:
-                            pass
+                        except Exception as _exc:
+                            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 185, _exc)
                         break
                 elif not password:
                     output_chunks.append("\n[ERROR: SUDO_PASSWORD_REQUIRED] Sudo 提權需要密碼，請提供 Sudo 密碼或改用免密帳號 (如 lab / root)。\n")
                     try:
                         os.write(master, b"\x03\n")
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 192, _exc)
                     break
                 elif sent_sudo_password:
                     if prompt_callback:
@@ -203,8 +204,8 @@ def execute_pty_ssh(
                     output_chunks.append("\n[ERROR: SUDO_PASSWORD_INCORRECT] Sudo 密碼錯誤，提權失敗。\n")
                     try:
                         os.write(master, b"\x03\n")
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 206, _exc)
                     break
 
             if any(p in text.lower() for p in ["permission denied", "authentication failed"]):
@@ -212,8 +213,8 @@ def execute_pty_ssh(
                     output_chunks.append("\n[ERROR: SSH_PERMISSION_DENIED] SSH 認證被拒絕 (Permission denied)。\n")
                     try:
                         os.write(master, b"\x03\n")
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 215, _exc)
                     break
 
             if input_stream and not sent_stream and "===OPENLAB_PIPE_READY===" in text:
@@ -234,15 +235,15 @@ def execute_pty_ssh(
             if sent_stream and "===OPENLAB_NODE_JSON_END===" in text and 'echo "===OPENLAB_NODE_JSON_END==="' not in text:
                 try:
                     os.write(master, b"\nexit\n")
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 237, _exc)
                 time.sleep(0.2)
                 break
 
     try:
         os.close(master)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 244, _exc)
 
     exit_status = 0
     try:
@@ -256,10 +257,10 @@ def execute_pty_ssh(
             try:
                 os.kill(pid, 9)
                 os.waitpid(pid, 0)
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 259, _exc)
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "engine/ops/ssh_pty.py", 261, _exc)
 
     return exit_status, "".join(output_chunks)
 

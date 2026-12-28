@@ -3,6 +3,7 @@
 OpenLabOps Core Library: Gitea Action Dispatcher (Python Version)
 """
 
+import logging
 import os
 import sys
 import time
@@ -182,8 +183,8 @@ def get_run_jobs(run_id: int, action_repo: str = None, owner: str = None) -> lis
                     jobs = data.get("jobs", [])
                     if jobs:
                         return jobs
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 185, _exc)
     return []
 
 
@@ -199,8 +200,8 @@ def get_job_logs(job_id: int, action_repo: str = None, owner: str = None) -> str
             with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
                     return resp.read().decode("utf-8", errors="ignore")
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 202, _exc)
     return ""
 
 
@@ -486,8 +487,8 @@ def gitea_dispatch(
             try:
                 err_json = json.loads(body)
                 msg = err_json.get("message", body)
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 489, _exc)
             last_err = f"[{c_owner}/{c_repo}@{c_ref}:{c_wf}] HTTP {e.code}: {msg}"
             if e.code in (403, 404, 422):
                 # 403 (無權限), 404 (倉庫/工作流不存在), 422 (分支不存在) 時繼續探測下一個候選
@@ -530,8 +531,8 @@ def gitea_dispatch(
                 if r.get("id", 0) > pre_latest_id and (not r_path or r_path == winning_wf):
                     target_run_id = r.get("id")
                     break
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 533, _exc)
         if target_run_id:
             break
 
@@ -625,8 +626,8 @@ def list_repo_contents(repo: str, dir_path: str = "", owner: str = None) -> list
         with urllib.request.urlopen(req, timeout=8) as resp:
             if resp.status == 200:
                 return json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 628, _exc)
     return []
 
 
@@ -740,8 +741,8 @@ def fetch_node_facts_via_runner(timeout: int = 90) -> tuple:
                     data = json.loads(seg[s_idx:e_idx + 1])
                     if isinstance(data, list):
                         return data, f"{r_owner}/{r_repo} (Runner #{run_id})"
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 743, _exc)
     return None, ""
 
 
@@ -783,8 +784,8 @@ def invalidate_remote_node_cache():
     try:
         if meta_file.exists():
             meta_file.unlink()
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 786, _exc)
 
 
 def get_remote_federation_marker() -> tuple:
@@ -819,8 +820,8 @@ def get_remote_federation_marker() -> tuple:
                     sha = bdata.get("commit", {}).get("id", "")
                     if sha:
                         parts.append(f"{repo_key}:{sha}")
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 822, _exc)
 
     wf_repo = get_repo_name("workflows") or ACTION_REPO
     if wf_repo:
@@ -828,8 +829,8 @@ def get_remote_federation_marker() -> tuple:
             runs = get_action_runs(wf_repo, owner=REPO_OWNER, page=1, limit=1, silent=True).get("workflow_runs", [])
             if runs:
                 parts.append(f"wf_run:{runs[0].get('id', '')}")
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 831, _exc)
 
     return "|".join(parts), True
 
@@ -890,15 +891,15 @@ def sync_remote_node_cache_if_needed(force: bool = False) -> tuple:
             data = json.loads(cache_file.read_text(encoding="utf-8"))
             if isinstance(data, list):
                 cached_nodes = data
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 893, _exc)
     if meta_file.exists():
         try:
             mdata = json.loads(meta_file.read_text(encoding="utf-8"))
             if isinstance(mdata, dict):
                 cached_meta = mdata
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/gitea_api.py", 900, _exc)
 
     if "unittest" in sys.modules or os.getenv("LAB_OFFLINE") == "1":
         return cached_nodes, cached_meta.get("source", "cache"), False
