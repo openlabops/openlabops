@@ -1,0 +1,73 @@
+// ==============================================================================
+// OpenLabOps Advanced Multi-Segment Network Template
+// ==============================================================================
+// Usage:
+//   1. Copy this file to schema/network.custom.cue (or replace schema/network.cue).
+//   2. Replace the placeholder CIDRs, descriptions, and firewall directions below.
+//   3. Validate with: cue vet ./schema/...
+//
+// Policy Rules:
+//   - sync_mode: "push"  -> Controlled by central Push runner; passwordless automation key allowed.
+//   - sync_mode: "pull"  -> One-way Pull endpoints (e.g. client/VPN LAN); key passphrase required.
+//   - sync_mode: "none"  -> Isolated / unmanaged subnet (e.g. Guest / IoT).
+//   - Push automation key `from="..."` MUST ONLY list actual Push origin IPs (push_source_ips),
+//     NOT the entire target subnet (push_subnets).
+// ==============================================================================
+package schema
+
+#MultiSegmentNetworkTables: {
+	// Core server infrastructure (central Push target & automation source)
+	core_lan: #Subnet & {
+		name:                   "core_lan"
+		cidr:                   "<CORE_CIDR, e.g. 10.10.0.0/24>"
+		description:            "Core Servers, Hypervisors, Storage, Git Platform"
+		zone:                   "core"
+		sync_mode:              "push"
+		require_key_passphrase: false
+		allowed_inbound_from:   ["core_lan", "vpn_admin", "client_lan"]
+	}
+
+	// Optional cross-site / cloud overlay mesh (Push managed)
+	overlay_mesh: #Subnet & {
+		name:                   "overlay_mesh"
+		cidr:                   "<OVERLAY_CIDR, e.g. 10.20.0.0/24>"
+		description:            "Cross-Site / Cloud Overlay Mesh"
+		zone:                   "overlay"
+		sync_mode:              "push"
+		require_key_passphrase: false
+		allowed_inbound_from:   ["overlay_mesh", "core_lan"]
+	}
+
+	// Admin VPN endpoints (one-way Pull; passphrase enforced)
+	vpn_admin: #Subnet & {
+		name:                   "vpn_admin"
+		cidr:                   "<VPN_CIDR, e.g. 10.30.0.0/24>"
+		description:            "Admin Workstations via VPN"
+		zone:                   "management"
+		sync_mode:              "pull"
+		require_key_passphrase: true
+		allowed_inbound_from:   ["vpn_admin"]
+	}
+
+	// Client / office / residential LAN (outbound to core_lan only; inbound blocked)
+	client_lan: #Subnet & {
+		name:                   "client_lan"
+		cidr:                   "<CLIENT_CIDR, e.g. 10.40.0.0/24>"
+		description:            "Client / Console LAN (one-way access to core_lan)"
+		zone:                   "client"
+		sync_mode:              "pull"
+		require_key_passphrase: true
+		allowed_inbound_from:   ["client_lan"]
+	}
+
+	// Isolated subnets (unmanaged)
+	isolated_lan: #Subnet & {
+		name:                   "isolated_lan"
+		cidr:                   "<ISOLATED_CIDR, e.g. 10.99.0.0/24>"
+		description:            "Isolated Guest / IoT Subnet"
+		zone:                   "isolated"
+		sync_mode:              "none"
+		require_key_passphrase: true
+		allowed_inbound_from:   []
+	}
+}
