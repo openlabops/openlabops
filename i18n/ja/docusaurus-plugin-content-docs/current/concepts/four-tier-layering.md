@@ -27,6 +27,7 @@ OpenLabOps はすべての Python モジュールと CUE 契約において厳�
 * `tools/lib/core/status_core.py` — Git 同期サマリ集計（ANSI ゼロ）
 * `tools/lib/core/upgrade_core.py` — `REMOTE_UPGRADE_CMDS`、`build_remote_upgrade_command()`
 * `tools/lib/core/validators_core.py` — `compute_git_blob_sha()`、YAML 行検証、鍵名検証
+* `tools/lib/core/export_core.py` — Push / Pull 共通許可リストと KDE 除外ルール
 
 ### L1 — オーケストレーション（`engine/ops/`）
 * `engine/ops/base.py` — パス解決、`is_openlab_mode()`、デフォルト値集約（`get_default_*`）
@@ -43,6 +44,8 @@ OpenLabOps はすべての Python モジュールと CUE 契約において厳�
 ### L2 — ゼロ UI ヘッドレス API（`engine/api/`）
 * `engine/api/resp.py` — 統一 `ok_payload()`、`err_payload()`、`emit_json()`
 * `engine/api/cli.py` — 純粋 JSON サブコマンド：`defaults`、`net-detect`、`push-subnets`、`preflight`、`node-decomm`、`lockout`、`nodes`、`fed-diff`
+* `engine/api/http.py` — ゼロ依存標準ライブラリ HTTP JSON ラッパー（`/health`、`/api/v1/<action>`）
+* `tools/lib/lab_pull.py` & `tools/lib/lab_export.py` — 対称 Pull ランナー（`sparse-checkout` + 隔離 venv）と許可リストエクスポート CLI
 
 ### L3 — 最小権限ロール UI（`engine/ui/` & `tools/lib/`）
 * `engine/ui/node.py` — 読み取り専用基盤（`defaults`、`lockout`、`nodes`）

@@ -27,6 +27,7 @@ OpenLabOps enforces a strict four-tier layering contract across all Python modul
 * `tools/lib/core/status_core.py` — git watch summary aggregation (zero ANSI)
 * `tools/lib/core/upgrade_core.py` — `REMOTE_UPGRADE_CMDS`, `build_remote_upgrade_command()`, stage summary parser
 * `tools/lib/core/validators_core.py` — `compute_git_blob_sha()`, YAML line validation, safe key name checks
+* `tools/lib/core/export_core.py` — allowlisted Push/Pull config export & KDE exclusion rules
 
 ### L1 — Orchestration (`engine/ops/`)
 * `engine/ops/base.py` — runtime paths, `is_openlab_mode()`, centralized cluster defaults (`get_default_*`)
@@ -43,6 +44,8 @@ OpenLabOps enforces a strict four-tier layering contract across all Python modul
 ### L2 — Zero-UI Headless API (`engine/api/`)
 * `engine/api/resp.py` — uniform `ok_payload()`, `err_payload()`, `emit_json()` envelope
 * `engine/api/cli.py` — JSON subcommands: `defaults`, `net-detect`, `push-subnets`, `preflight`, `node-decomm`, `lockout`, `nodes`, `fed-diff`
+* `engine/api/http.py` — zero-dependency stdlib HTTP JSON wrapper (`/health`, `/api/v1/<action>`)
+* `tools/lib/lab_pull.py` & `tools/lib/lab_export.py` — symmetric Pull runner (`sparse-checkout` + isolated venv) and allowlisted export CLI
 
 ### L3 — Least-Privilege Role UI (`engine/ui/` & `tools/lib/`)
 * `engine/ui/node.py` — read-only base (`defaults`, `lockout`, `nodes`)

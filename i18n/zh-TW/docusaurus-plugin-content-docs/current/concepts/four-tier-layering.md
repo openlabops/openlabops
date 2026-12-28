@@ -27,6 +27,7 @@ OpenLabOps 在所有 Python 模組與 CUE 契約中嚴格執行四層分層架�
 * `tools/lib/core/status_core.py` — Git 同步摘要聚合（零 ANSI）
 * `tools/lib/core/upgrade_core.py` — `REMOTE_UPGRADE_CMDS`、`build_remote_upgrade_command()`、升級階段解析
 * `tools/lib/core/validators_core.py` — `compute_git_blob_sha()`、YAML 行級驗證、金鑰檔名安全檢查
+* `tools/lib/core/export_core.py` — Push / Pull 共用白名單匯出與 KDE 排除規則
 
 ### L1 — 業務編排（`engine/ops/`）
 * `engine/ops/base.py` — 執行期路徑、`is_openlab_mode()`、集中式預設值（`get_default_*`）
@@ -43,6 +44,8 @@ OpenLabOps 在所有 Python 模組與 CUE 契約中嚴格執行四層分層架�
 ### L2 — 零 UI Headless API（`engine/api/`）
 * `engine/api/resp.py` — 統一 `ok_payload()`、`err_payload()`、`emit_json()` 回應封裝
 * `engine/api/cli.py` — 純 JSON 子命令：`defaults`、`net-detect`、`push-subnets`、`preflight`、`node-decomm`、`lockout`、`nodes`、`fed-diff`
+* `engine/api/http.py` — 零依賴標準庫 HTTP JSON 薄殼（`/health`、`/api/v1/<action>`）
+* `tools/lib/lab_pull.py` & `tools/lib/lab_export.py` — 對稱 Pull 執行器（`sparse-checkout` + 隔離 venv）與白名單匯出工具
 
 ### L3 — 最小權限角色介面（`engine/ui/` & `tools/lib/`）
 * `engine/ui/node.py` — 唯讀基底（`defaults`、`lockout`、`nodes`）
