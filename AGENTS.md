@@ -24,6 +24,7 @@
 | **[INV-10]** | **Spec-First Pipeline** | Align documentation first, update schemas, then write code. |
 | **[INV-11]** | **Zero Repo Pollution** | All intermediate artifacts from tests and builds reside in `/tmp/` and are purged on exit. |
 | **[INV-12]** | **Zero-Leakage Sanitization Gate** | Distilled repository and generated manifests must contain zero private infrastructure identifiers, credentials, or duplicate placeholder CIDRs. |
+| **[INV-14]** | **Strict L0 / L1 / L2 / L3 Layering** | • **L0 (Atomic Core)**: Stateless pure functions (`engine/core/*_core.py`, `tools/lib/core/*_core.py`) — zero file I/O, zero network, zero ANSI/UI.<br>• **L1 (Orchestration)**: Business logic (`engine/ops/*.py`) composing L0; returns dicts or raises — no `argparse`, `sys.exit()`, or `print()`.<br>• **L2 (Headless API / CLI)**: Contract boundary (`engine/api/*.py`) emitting CUE-schema JSON — zero UI/`input()`/ANSI.<br>• **L3 (Integrated UI)**: Human-facing menus, tables, TUI/Web UI (`engine/ui/*.py`) calling L1/L2 only. |
 
 ---
 

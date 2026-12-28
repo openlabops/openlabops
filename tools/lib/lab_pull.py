@@ -18,9 +18,16 @@ import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from core.pull_core import (
+    DEFAULT_SPARSE_PATHS,
+    build_git_ssh_command,
+    build_playbook_command as _core_build_playbook_command,
+    build_sparse_clone_commands,
+    validate_playbook_relpath,
+)
+
 DEFAULT_PREFIX = os.environ.get("LAB_PREFIX", "openlab")
 DEFAULT_VENV_DIR = Path(f"/usr/local/bin/{DEFAULT_PREFIX}/venv")
-DEFAULT_SPARSE_PATHS = ("ansible/playbooks", "ansible/roles")
 
 
 def get_default_git_key(hostname: Optional[str] = None, ssh_dir: Optional[Path] = None) -> Path:
@@ -38,50 +45,18 @@ def check_key_permissions(key_path: Path) -> Tuple[bool, str]:
     return True, "ok"
 
 
-def build_git_ssh_command(key_path: Path) -> str:
-    return f"ssh -i {shlex.quote(str(key_path))} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-
-
-def build_sparse_clone_commands(
-    repo_url: str,
-    dest_dir: Path,
-    branch: str = "main",
-    sparse_paths: Tuple[str, ...] = DEFAULT_SPARSE_PATHS,
-    use_partial_filter: bool = True,
-) -> List[List[str]]:
-    """純函式：組裝 --depth 1 + --single-branch + sparse-checkout 指令序列。"""
-    if not repo_url or repo_url.startswith("-"):
-        raise ValueError(f"Invalid repo_url: {repo_url!r}")
-    if not branch or branch.startswith("-"):
-        raise ValueError(f"Invalid branch: {branch!r}")
-    for sp in sparse_paths:
-        if not sp or sp.startswith("-") or ".." in Path(sp).parts:
-            raise ValueError(f"Invalid sparse path: {sp!r}")
-    clone_cmd = ["git", "clone", "--depth", "1", "--single-branch", "--branch", branch]
-    if use_partial_filter:
-        clone_cmd.append("--filter=blob:none")
-    clone_cmd.extend(["--no-checkout", "--", repo_url, str(dest_dir)])
-    return [
-        clone_cmd,
-        ["git", "-C", str(dest_dir), "sparse-checkout", "init", "--cone"],
-        ["git", "-C", str(dest_dir), "sparse-checkout", "set", "--", *sparse_paths],
-        ["git", "-C", str(dest_dir), "checkout"],
-    ]
-
-
 def build_playbook_command(
     playbook_path: Path,
     venv_dir: Path = DEFAULT_VENV_DIR,
     extra_vars: Optional[Dict[str, str]] = None,
     check_mode: bool = False,
 ) -> List[str]:
-    ansible_pb = venv_dir / "bin" / "ansible-playbook"
-    cmd = [str(ansible_pb), "-i", "localhost,", "-c", "local", str(playbook_path)]
-    if check_mode:
-        cmd.append("--check")
-    if extra_vars:
-        cmd.extend(["-e", json.dumps(extra_vars, ensure_ascii=False)])
-    return cmd
+    return _core_build_playbook_command(
+        playbook_path=playbook_path,
+        venv_dir=venv_dir,
+        extra_vars=extra_vars,
+        check_mode=check_mode,
+    )
 
 
 def mark_synced_ok(prefix: str = DEFAULT_PREFIX) -> Tuple[bool, str]:
