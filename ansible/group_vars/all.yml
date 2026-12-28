@@ -8,7 +8,10 @@ admin_user: labadmin
 ansible_ssh_private_key_file: "{{ lookup('env', 'HOME') }}/.ssh/ansible.key"
 
 # 規範中性金鑰網段存取限制 (Canonical Key Network Constraints)
-ansible_key_options: 'from="192.168.1.0/24"'
+# Push 目標範圍 (push_target_cidrs) ≠ Push 來源 IP (push_allowed_cidrs / from="...")
+# Push 模式自動化金鑰僅允許自 Runner / Gitea 主機 (git_platform.ip) 發起
+push_allowed_cidrs: "192.168.1.90"
+ansible_key_options: 'from="192.168.1.90"'
 user_key_options: 'from="192.168.1.0/24"'
 endpoint_key_options: ""
 

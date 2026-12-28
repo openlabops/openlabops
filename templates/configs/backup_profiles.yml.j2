@@ -2,26 +2,33 @@
 # Declarative Backup Specification
 # Rendered dynamically from cluster inventory during initialization.
 #
-# Ansible Variable Paradigm:
-# Backup targets are defined as standard Ansible list variables ('backup'):
+# Two-tier Ansible Variable Paradigm (common + node):
+#   - backup_configs : node configs -> <prefix>-configs/nodes/<hostname>/
+#   - backup_secrets : node secrets -> <prefix>-secrets/nodes/<hostname>/
+#   - Supported kinds: file | glob | command
 #
-#   backup:
-#     - src: "/path/to/source/file"
-#       dest: "relative/path/in/backup"
+#   backup_configs:
+#     - src: "/etc/pf.conf"
+#       dest: "etc/pf.conf"
+#       kind: "file"
+#       target_repo: "configs"
+#     - src: "/usr/local/etc/dnsmasq.d/*.conf"
+#       dest: "usr/local/etc/dnsmasq.d/"
+#       kind: "glob"
+#       target_repo: "configs"
+#     - cmd: "pkg prime-origins"
+#       dest: "snapshots/pkg-prime-origins.txt"
+#       kind: "command"
+#       target_repo: "configs"
 #
-# ------------------------------------------------------------------------------
-# 複數檔案備份範例 (Multi-File Example - 全部已註解供參考):
-# ------------------------------------------------------------------------------
-# # backup:
-# #   - src: "/etc/resolv.conf"
-# #     dest: "network/resolv.conf"
-# #   - src: "/etc/nginx/nginx.conf"
-# #     dest: "nginx/nginx.conf"
-# #   - src: "/var/lib/app/config.json"
-# #     dest: "app/config.json"
-# ------------------------------------------------------------------------------
-# Playbooks loop over `{% raw %}{{ backup | default([]) }}{% endraw %}` with `item.src` and `item.dest`.
-# Source and destination paths start empty ("") for operator customization.
+#   backup_secrets:
+#     - src: "/usr/local/etc/wireguard/wg0.conf"
+#       dest: "usr/local/etc/wireguard/wg0.conf"
+#       kind: "file"
+#       target_repo: "secret"
+#
+# Playbooks merge backup_common + backup_host + backup_configs + backup_secrets
+# (plus legacy `backup` for backward compatibility).
 # ==============================================================================
 
 version: "1.0.0"

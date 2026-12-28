@@ -17,14 +17,12 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PLAYBOOK="${REPO_ROOT}/ansible/playbooks/dev-environment.yml"
 PROJECT_NAME="$(basename "${REPO_ROOT}")"
 
-CHECK_MODE="false"
 FORCE_RECREATE="false"
 FORWARD_ARGS=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --check|-c)
-            CHECK_MODE="true"
             FORWARD_ARGS+=("--check")
             shift
             ;;

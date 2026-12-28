@@ -138,7 +138,8 @@ try:
             if "->" in line:
                 pkg_name = line.split(":")[0].strip()
                 if pkg_name and len(upg_samples) < 3: upg_samples.append(pkg_name)
-except: pass
+except Exception as _exc:
+    sys.stderr.write(f"probe package warning: {_exc}\n")
 
 try:
     if not detected_os and os.path.exists("/etc/os-release"):
@@ -172,7 +173,8 @@ try:
             detected_os = "openSUSE"
         elif _raw_os:
             detected_os = _raw_os[:32]
-except: pass
+except Exception as _exc:
+    sys.stderr.write(f"probe os-release warning: {_exc}\n")
 
 reboot_required = False
 reboot_reason = ""
@@ -202,7 +204,8 @@ try:
             if pkg_ver and running_ver and pkg_ver != running_ver:
                 reboot_required = True
                 reboot_reason = "kernel_updated"
-except: pass
+except Exception as _exc:
+    sys.stderr.write(f"probe reboot warning: {_exc}\n")
 
 git_repos = []
 try:
@@ -712,7 +715,6 @@ def fast_tcp_alive_check(targets: list = None, timeout: float = 0.8) -> dict:
     極速並行 TCP 22 存活預檢（< 1s），先辨識主機是否開機可達，供介面即時渲染使用。
     """
     import socket
-    from concurrent.futures import ThreadPoolExecutor
 
     t_list = list(targets if targets is not None else get_live_cluster_targets())
     if not t_list:
@@ -755,7 +757,7 @@ def probe_all_cluster_nodes(max_workers: int = 12, debug: bool = False, on_node_
     若提供 on_node_done(result_dict) 回呼，每完成一台節點即即時觸發。
     回傳 (probe_results_dict, total_wall_clock_time)
     """
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import as_completed
 
     t_start = time.time()
     targets = list(get_live_cluster_targets())

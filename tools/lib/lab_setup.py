@@ -221,7 +221,6 @@ class ServerSetupRegistry:
 def interactive_menu(registry: ServerSetupRegistry, mode: str = "gitea"):
     """互動式選單模式"""
     while True:
-        from core.version import get_local_version
         local_ver = get_local_version()
         ui_header(f"OpenLabOps Server Setup & Integration Trigger Suite (v{local_ver})")
         ui_kv("控制台端點", socket.gethostname())
@@ -295,6 +294,9 @@ def main(args_list=None):
     parser.add_argument("-a", "--all", action="store_true", help=t("setup.cli_all", "Execute all enabled Setup Trigger steps sequentially"))
     parser.add_argument("-s", "--step", type=str, help=t("setup.cli_step", "Execute a specific Step ID (e.g. system_base_provisioning, pull_docker_compose)"))
     parser.add_argument("-m", "--mode", choices=["gitea", "local"], default="gitea", help=t("setup.cli_mode", "Execution mode: gitea (default) or local"))
+    parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="Preview action without dispatching remote workflows")
+    parser.add_argument("--non-interactive", action="store_true", help="Fail instead of opening interactive menu when no action flag is provided")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON result")
 
     args = parser.parse_args(args_list)
 
@@ -303,13 +305,17 @@ def main(args_list=None):
         print_version("OpenLabOps Server Setup Suite (lab-setup)")
         return
 
-    if args.provision:
-        ok = run_full_system_setup(target_hosts=args.target, mode=args.mode)
-        sys.exit(0 if ok else 1)
-
     registry = ServerSetupRegistry()
 
     if args.list:
+        if args.as_json:
+            import json
+            steps = [
+                {"id": sid, "name": st.name, "description": st.description, "enabled": bool(st.enabled)}
+                for sid, st in registry.steps.items()
+            ]
+            print(json.dumps({"tool": "lab-setup", "mode": args.mode, "count": len(steps), "steps": steps}, ensure_ascii=False, indent=2))
+            return
         ui_header("已註冊的 Server Setup Triggers 列表")
         for step_id, step in registry.steps.items():
             status = "✅ 啟用" if step.enabled else "⏸️ 預留/停用"
@@ -317,14 +323,42 @@ def main(args_list=None):
             print(f"  └─ 說明: {step.description}")
         return
 
+    action = "provision" if args.provision else (f"step:{args.step}" if args.step else ("all" if args.all else ""))
+
+    if args.dry_run and action:
+        import json
+        payload = {"tool": "lab-setup", "action": action, "dry_run": True, "ok": True, "target": args.target, "message": f"Would run setup action '{action}' (mode={args.mode})"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[DRY-RUN] {payload['message']}")
+        return
+
+    if not action and (args.non_interactive or args.as_json or args.dry_run):
+        import json
+        payload = {"tool": "lab-setup", "action": "none", "dry_run": bool(args.dry_run), "ok": False, "target": args.target, "message": "No action flag specified (--list, --provision, --step, or --all)"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[ERROR] {payload['message']}")
+        sys.exit(1)
+
+    if args.provision:
+        ok = run_full_system_setup(target_hosts=args.target, mode=args.mode)
+        if args.as_json:
+            import json
+            print(json.dumps({"tool": "lab-setup", "action": "provision", "dry_run": False, "ok": bool(ok), "target": args.target, "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
+        sys.exit(0 if ok else 1)
+
     if args.step:
         if args.step in registry.steps:
             step = registry.steps[args.step]
             ok = step.run(mode=args.mode)
+            if args.as_json:
+                import json
+                print(json.dumps({"tool": "lab-setup", "action": f"step:{args.step}", "dry_run": False, "ok": bool(ok), "target": args.target, "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
             sys.exit(0 if ok else 1)
         else:
-            ui_warn(f"找不到指定的 Step ID: {args.step}")
-            print("可用的 Step IDs:", ", ".join(registry.steps.keys()))
+            if args.as_json:
+                import json
+                print(json.dumps({"tool": "lab-setup", "action": f"step:{args.step}", "dry_run": False, "ok": False, "target": args.target, "message": f"Unknown step: {args.step}"}, ensure_ascii=False, indent=2))
+            else:
+                ui_warn(f"找不到指定的 Step ID: {args.step}")
+                print("可用的 Step IDs:", ", ".join(registry.steps.keys()))
             sys.exit(1)
 
     if args.all:
@@ -334,6 +368,9 @@ def main(args_list=None):
         for step in enabled_steps:
             if not step.run(mode=args.mode):
                 all_ok = False
+        if args.as_json:
+            import json
+            print(json.dumps({"tool": "lab-setup", "action": "all", "dry_run": False, "ok": all_ok, "target": args.target, "message": "completed" if all_ok else "failed"}, ensure_ascii=False, indent=2))
         sys.exit(0 if all_ok else 1)
 
     # 預設無參數時進入互動式選單

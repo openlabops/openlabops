@@ -7,7 +7,7 @@
 #     (僅在乾淨且無 ahead 時安全 --ff-only，有未 commit/push 一律 HOLD 停機並高亮上報)
 # ==============================================================================
 - name: Setup Lightweight Git Watch & Safeguard Timer
-  hosts: "{{ target_hosts | default('all:!appliances') }}"
+  hosts: "{{ target_hosts | default('servers') }}"
   gather_facts: true
 
   vars:

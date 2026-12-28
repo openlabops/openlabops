@@ -20,7 +20,7 @@ users_list:
     sudoers_rule: "{{ users_automation_account }} ALL=(ALL) NOPASSWD: ALL"
     pub_key_content: ""
     pub_key_path: "{{ users_secrets_dir }}/ssh-key/{{ users_automation_account }}.pub"
-    key_options: "{{ ansible_key_options | default('from=\"192.168.1.0/24\"') }}"
+    key_options: "{{ ansible_key_options | default(ansible_key_options | default('from=\"192.168.1.90\"')) }}"
 
   - name: "{{ users_admin_account }}"
     shell: "{{ users_default_shell }}"

@@ -248,6 +248,11 @@
       changed_when: "'REMOVED ' in xnas_clean_res.stdout"
       when: xnas_pub_b64 is defined and xnas_pub_b64.content is defined
 
+    - name: 輸出 Storage 清理結果
+      ansible.builtin.debug:
+        msg: "[{{ inventory_hostname }}] {{ xnas_clean_res.stdout | default('skipped') | trim }}"
+      when: xnas_clean_res is defined
+
 - name: "稽核並清理 Virtualization authorized_keys (/etc/ssh/keys-root/authorized_keys)"
   hosts: "{{ (target_hosts | default('all')).split(',') | map('regex_replace', '$', ':&hypervisors') | join(',') }}"
   gather_facts: false

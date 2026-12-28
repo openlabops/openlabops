@@ -1,0 +1,258 @@
+---
+# ==============================================================================
+# Playbook: Converge Baseline Environment (Repo -> Live)
+# Purpose:
+#   Applies standardized common & OS baseline settings from openlab-configs:
+#     1. Timezone alignment (UTC)
+#     2. Docker daemon.json (10m log cap)
+#     3. PhotonOS systemd-networkd standardization (50/51/99)
+#     4. PhotonOS baseline package alignment (install standard tools / optional remove legacy)
+# ==============================================================================
+- name: Converge Baseline Environment (Repo -> Live)
+  hosts: "{{ target | default(target_hosts | default('servers')) }}"
+  gather_facts: true
+  become: true
+
+  vars:
+    app_prefix: "{{ repo_prefix | default('openlab') }}"
+    configs_repo_dir: "{{ host_configs_dir | default(custom_configs_root | default(lookup('env', 'HOME') + '/' + app_prefix + '-configs')) }}"
+    target_timezone: "UTC"
+    apply_timezone: true
+    apply_docker_daemon: true
+    apply_network: true
+    apply_packages: false
+    apply_remove_legacy_pkgs: false
+    apply_sshd: false
+    apply_sudoers: false
+    apply_fstab_nfs: false
+    sftp_server_map:
+      BSD: "/usr/libexec/sftp-server"
+      PhotonOS: "/usr/libexec/sftp-server"
+      ArchLinux: "/usr/lib/ssh/sftp-server"
+      OracleLinux: "/usr/libexec/openssh/sftp-server"
+    sftp_server_path: "{{ sftp_server_map[os_family | default('')] | default('/usr/libexec/sftp-server') }}"
+    sudoers_dir: "{{ '/usr/local/etc/sudoers.d' if (os_family | default('')) == 'BSD' else '/etc/sudoers.d' }}"
+    photonos_baseline_packages:
+      - jq
+      - lsof
+      - nmap-ncat
+      - parted
+      - sqlite
+      - tree
+      - htop
+      - gdu
+      - duf
+    photonos_legacy_remove:
+      Base:
+        - nodejs
+      Public:
+        - argon2
+        - make
+
+  tasks:
+    # --------------------------------------------------------------------------
+    # 1. Timezone alignment (Linux systemd hosts)
+    # --------------------------------------------------------------------------
+    - name: Align timezone to UTC (Linux)
+      ansible.builtin.command: "timedatectl set-timezone {{ target_timezone }}"
+      when:
+        - apply_timezone | bool
+        - (os_family | default('')) != 'BSD'
+      register: tz_res
+      changed_when: tz_res.rc == 0
+
+    # --------------------------------------------------------------------------
+    # 2. Docker daemon.json (6 Docker hosts)
+    # --------------------------------------------------------------------------
+    - name: Ensure /etc/docker exists
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        owner: root
+        group: root
+        mode: '0750'
+      when:
+        - apply_docker_daemon | bool
+        - inventory_hostname in (groups['docker_hosts'] | default([]))
+
+    - name: Deploy common Docker daemon.json
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/common/docker/daemon.json"
+        dest: /etc/docker/daemon.json
+        owner: root
+        group: root
+        mode: '0640'
+      when:
+        - apply_docker_daemon | bool
+        - inventory_hostname in (groups['docker_hosts'] | default([]))
+      register: docker_daemon_cfg
+
+    - name: Reload Docker service when daemon.json changed
+      ansible.builtin.systemd:
+        name: docker
+        state: reloaded
+      when:
+        - docker_daemon_cfg is changed
+      ignore_errors: true
+
+    # --------------------------------------------------------------------------
+    # 3. PhotonOS systemd-networkd standardization
+    # --------------------------------------------------------------------------
+    - name: Render PhotonOS 50-static-en.network
+      ansible.builtin.template:
+        src: "{{ configs_repo_dir }}/os/photonos/systemd/network/50-static-en.network.j2"
+        dest: /etc/systemd/network/50-static-en.network
+        owner: root
+        group: systemd-network
+        mode: '0660'
+      when:
+        - apply_network | bool
+        - (os_family | default('')) == 'PhotonOS'
+      register: net50_cfg
+
+    - name: Deploy PhotonOS 51-static-en.network (eth1 macvlan)
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/os/photonos/systemd/network/51-static-en.network"
+        dest: /etc/systemd/network/51-static-en.network
+        owner: root
+        group: root
+        mode: '0640'
+      when:
+        - apply_network | bool
+        - (os_family | default('')) == 'PhotonOS'
+      register: net51_cfg
+
+    - name: Deploy PhotonOS 99-dhcp-en.network (DHCP disabled)
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/os/photonos/systemd/network/99-dhcp-en.network"
+        dest: /etc/systemd/network/99-dhcp-en.network
+        owner: root
+        group: root
+        mode: '0644'
+      when:
+        - apply_network | bool
+        - (os_family | default('')) == 'PhotonOS'
+      register: net99_cfg
+
+    - name: Reload systemd-networkd when network config changed
+      ansible.builtin.command: networkctl reload
+      when:
+        - (os_family | default('')) == 'PhotonOS'
+        - (net50_cfg is changed) or (net51_cfg is changed) or (net99_cfg is changed)
+
+    # --------------------------------------------------------------------------
+    # 4. PhotonOS baseline package alignment (repo -> live)
+    # --------------------------------------------------------------------------
+    - name: Install PhotonOS baseline utility packages
+      ansible.builtin.command: "tdnf install -y {{ item }}"
+      loop: "{{ photonos_baseline_packages }}"
+      when:
+        - apply_packages | bool
+        - (os_family | default('')) == 'PhotonOS'
+      register: pkg_install_res
+      changed_when: "'Installing:' in (pkg_install_res.stdout | default(''))"
+      ignore_errors: true
+
+    - name: Remove legacy PhotonOS packages per host
+      ansible.builtin.command: "tdnf remove -y {{ photonos_legacy_remove[inventory_hostname] | join(' ') }}"
+      when:
+        - apply_remove_legacy_pkgs | bool
+        - (os_family | default('')) == 'PhotonOS'
+        - photonos_legacy_remove[inventory_hostname] is defined
+      register: pkg_remove_res
+      ignore_errors: true
+
+    - name: Autoremove unused PhotonOS dependencies
+      ansible.builtin.command: tdnf autoremove -y
+      when:
+        - apply_remove_legacy_pkgs | bool
+        - (os_family | default('')) == 'PhotonOS'
+        - photonos_legacy_remove[inventory_hostname] is defined
+      ignore_errors: true
+
+    # --------------------------------------------------------------------------
+    # 5. Standardized sshd_config (validated before replacing)
+    # --------------------------------------------------------------------------
+    - name: Deploy common sshd_config
+      ansible.builtin.template:
+        src: "{{ configs_repo_dir }}/common/ssh/sshd_config.j2"
+        dest: /etc/ssh/sshd_config
+        owner: root
+        group: "{{ 'wheel' if (os_family | default('')) == 'BSD' else 'root' }}"
+        mode: '0644'
+        validate: "/usr/sbin/sshd -t -f %s"
+      when:
+        - apply_sshd | bool
+        - (os_family | default('')) not in ['Storage', 'Virtualization']
+      register: sshd_cfg
+
+    - name: Reload SSH service when sshd_config changed
+      ansible.builtin.service:
+        name: "{{ 'sshd' if (os_family | default('')) in ['BSD', 'PhotonOS', 'OracleLinux', 'ArchLinux'] else 'ssh' }}"
+        state: reloaded
+      when:
+        - sshd_cfg is changed
+
+    # --------------------------------------------------------------------------
+    # 6. Standardized sudoers.d/zz-lab (validated before replacing)
+    # --------------------------------------------------------------------------
+    - name: Deploy common sudoers.d/zz-lab
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/common/sudoers.d/zz-lab"
+        dest: "{{ sudoers_dir }}/zz-lab"
+        owner: root
+        group: "{{ 'wheel' if (os_family | default('')) == 'BSD' else 'root' }}"
+        mode: '0440'
+        validate: "/usr/sbin/visudo -cf %s"
+      when:
+        - apply_sudoers | bool
+        - (os_family | default('')) not in ['Storage', 'Virtualization']
+
+    - name: Remove duplicate legacy lab sudoers drop-in files
+      ansible.builtin.file:
+        path: "{{ sudoers_dir }}/{{ item }}"
+        state: absent
+      loop:
+        - "80-ansible-users"
+        - "80-ansible-user"
+        - "lab"
+      when:
+        - apply_sudoers | bool
+        - (os_family | default('')) not in ['Storage', 'Virtualization']
+
+    # --------------------------------------------------------------------------
+    # 7. Idempotent fstab NFS entries (preserve local PARTUUID/UUID lines)
+    # --------------------------------------------------------------------------
+    - name: Check node backup fstab for NFS lines
+      ansible.builtin.stat:
+        path: "{{ configs_repo_dir }}/nodes/{{ inventory_hostname }}/etc/fstab"
+      register: node_fstab_stat
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      when: apply_fstab_nfs | bool
+
+    - name: Extract active NFS lines from backup fstab
+      ansible.builtin.command: "grep -E '^[^#].*[[:space:]]nfs[[:space:]]' {{ configs_repo_dir }}/nodes/{{ inventory_hostname }}/etc/fstab"
+      register: nfs_lines_res
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      when:
+        - apply_fstab_nfs | bool
+        - node_fstab_stat.stat.exists | default(false)
+
+    - name: Ensure missing NFS entries exist in /etc/fstab (skip existing)
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "{{ item }}"
+        regexp: "^\\s*{{ (item.split()[0] | regex_escape) }}\\s+{{ (item.split()[1] | regex_escape) }}\\s+"
+        state: present
+      loop: "{{ nfs_lines_res.stdout_lines | default([]) }}"
+      when:
+        - apply_fstab_nfs | bool
+        - item | trim | length > 0

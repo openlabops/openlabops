@@ -125,8 +125,8 @@ def load_manifest_hosts(manifest_override=None):
                     if hname and hip and hname not in seen:
                         probed_hosts.append({"name": str(hname), "ip": str(hip)})
                         seen.add(hname)
-                except Exception:
-                    pass
+                except (OSError, json.JSONDecodeError) as e:
+                    sys.stderr.write(f"Warning: Failed to parse node file {nf}: {e}\n")
             if not probed_hosts and (nodes_dir / "current.json").exists():
                 try:
                     snap = json.loads((nodes_dir / "current.json").read_text(encoding="utf-8"))
@@ -137,8 +137,8 @@ def load_manifest_hosts(manifest_override=None):
                             if hname and hip and hname not in seen:
                                 probed_hosts.append({"name": str(hname), "ip": str(hip)})
                                 seen.add(hname)
-                except Exception:
-                    pass
+                except (OSError, json.JSONDecodeError) as e:
+                    sys.stderr.write(f"Warning: Failed to parse snapshot {nodes_dir / 'current.json'}: {e}\n")
         if probed_hosts:
             return probed_hosts
 
@@ -176,8 +176,8 @@ def probe_local(dest_file):
             with open(dest_file, "w", encoding="utf-8") as f:
                 json.dump(parsed, f, indent=2, ensure_ascii=False)
             return True
-    except Exception:
-        pass
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as e:
+        sys.stderr.write(f"Warning: Local probe failed: {e}\n")
     return False
 
 def probe_remote(h, dest_file):
@@ -201,8 +201,8 @@ def probe_remote(h, dest_file):
             with open(dest_file, "w", encoding="utf-8") as f:
                 json.dump(parsed, f, indent=2, ensure_ascii=False)
             return True
-    except Exception:
-        pass
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as e:
+        sys.stderr.write(f"Warning: Remote probe failed for {h.get('name', ip)}: {e}\n")
     return False
 
 def _get_engine_version() -> str:
@@ -217,18 +217,23 @@ def main():
     parser.add_argument("--out-dir", default=str(CONFIGS_OUT_DIR), help="Output directory for node-information JSONs")
     parser.add_argument("--node", help="Probe a specific node only")
     parser.add_argument("--manifest", help="Manifest path to read targets from")
+    parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="List targets without probing or writing files")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON result")
     args = parser.parse_args()
 
     out_path = Path(args.out_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
+    if not args.dry_run:
+        out_path.mkdir(parents=True, exist_ok=True)
 
     hosts = load_manifest_hosts(args.manifest)
-    print("=" * 68)
-    print(f"  [{PROJECT_NAME}] Dynamic Telemetry Fact Harvester (Found {len(hosts)} declared nodes)")
-    print(f"  Target Output: {out_path}")
-    print("=" * 68)
+    if not args.as_json:
+        print("=" * 68)
+        print(f"  [{PROJECT_NAME}] Dynamic Telemetry Fact Harvester (Found {len(hosts)} declared nodes)")
+        print(f"  Target Output: {out_path}")
+        print("=" * 68)
 
     my_hostname = socket.gethostname().split(".")[0]
+    results = []
 
     for h in hosts:
         name = str(h["name"])
@@ -238,25 +243,41 @@ def main():
         if args.node and args.node != name:
             continue
 
-        print(f"[*] Probing {name:<14} ({ip:<15})... ", end="", flush=True)
         dest = out_path / f"node_{name}.json"
-        
-        success = False
+        if args.dry_run:
+            status = "dry_run"
+            results.append({"name": name, "ip": ip, "status": status, "output": str(dest)})
+            if not args.as_json:
+                print(f"[*] [DRY-RUN] Would probe {name:<14} ({ip:<15}) -> {dest.name}")
+            continue
+
+        if not args.as_json:
+            print(f"[*] Probing {name:<14} ({ip:<15})... ", end="", flush=True)
+
         if name.lower() == my_hostname.lower() or ip in ["127.0.0.1", "localhost"]:
             success = probe_local(dest)
         else:
             success = probe_remote(h, dest)
 
         if success:
-            print(f"\033[32m[LIVE CAPTURED]\033[0m -> saved {dest.name}")
-        else:
-            if dest.exists():
+            status = "captured"
+            if not args.as_json:
+                print(f"\033[32m[LIVE CAPTURED]\033[0m -> saved {dest.name}")
+        elif dest.exists():
+            status = "retained"
+            if not args.as_json:
                 print(f"\033[33m[OFFLINE/RETAINED]\033[0m (kept cached specs)")
-            else:
+        else:
+            status = "skipped"
+            if not args.as_json:
                 print(f"\033[31m[OFFLINE/SKIPPED]\033[0m")
+        results.append({"name": name, "ip": ip, "status": status, "output": str(dest)})
 
-    print("=" * 68)
-    print("[✓] Dynamic discovery finished. Telemetry facts are up to date.")
+    if args.as_json:
+        print(json.dumps({"out_dir": str(out_path), "dry_run": bool(args.dry_run), "total": len(results), "results": results}, ensure_ascii=False, indent=2))
+    else:
+        print("=" * 68)
+        print("[✓] Dynamic discovery finished. Telemetry facts are up to date.")
 
 if __name__ == "__main__":
     main()

@@ -1,10 +1,15 @@
 ---
 # ==============================================================================
-# Playbook: Declarative Node File Backup (Node -> Configs Repo)
+# Playbook: Declarative Node File Backup (Node -> Configs / Secret Repo)
 # Target: {{ target | default('all') }}
 # Purpose:
-#   Iterates over the host's `backup` / `dotfiles` list variable (`item.src`, `item.dest`)
-#   and fetches files safely into the configs repository.
+#   Merges two-tier backup lists:
+#     backup_common + backup_host + backup_configs + backup_secrets
+#     (+ legacy `backup` / `dotfiles` for backward compatibility)
+#   Supports:
+#     - kind: file | glob | command
+#     - target_repo: configs (default) | secret
+#     - required: true (default) | false
 #   Zero hardcoded OS or appliance paths [INV-03].
 # ==============================================================================
 - name: Declarative Node File Backup
@@ -15,24 +20,157 @@
   vars:
     app_prefix: "{{ repo_prefix | default('openlab') }}"
     configs_repo_dir: "{{ host_configs_dir | default(custom_configs_root | default(lookup('env', 'HOME') + '/' + app_prefix + '-configs')) }}"
-    file_sync_list: "{{ (backup | from_yaml) if (backup is defined and backup is string) else (backup | default(dotfiles | default([]))) }}"
+    secret_repo_dir: "{{ host_secret_dir | default(custom_secret_root | default(lookup('env', 'HOME') + '/' + app_prefix + '-secrets')) }}"
+    profiles_dir: "{{ configs_repo_dir }}/conf/backup_profiles.d"
+    legacy_backup_list: "{{ (backup | from_yaml) if (backup is defined and backup is string) else (backup | default(dotfiles | default([]))) }}"
+    include_secrets: true
 
   tasks:
-    - name: Ensure target backup directory exists on controller
-      ansible.builtin.file:
-        path: "{{ configs_repo_dir }}/{{ inventory_hostname }}"
-        state: directory
-        mode: '0755'
+    # --------------------------------------------------------------------------
+    # 0. Load two-tier profiles from conf/backup_profiles.d/ (SSOT)
+    # --------------------------------------------------------------------------
+    - name: Check common backup profile in backup_profiles.d
+      ansible.builtin.stat:
+        path: "{{ profiles_dir }}/common.yml"
+      register: common_profile_stat
       delegate_to: localhost
       become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
 
-    - name: Fetch configured targets to configs repository
+    - name: Load common backup profile
+      ansible.builtin.include_vars:
+        file: "{{ profiles_dir }}/common.yml"
+        name: _profile_common
+      when: common_profile_stat.stat.exists | default(false)
+
+    - name: Check node backup profile in backup_profiles.d
+      ansible.builtin.stat:
+        path: "{{ profiles_dir }}/{{ inventory_hostname }}.yml"
+      register: node_profile_stat
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+    - name: Load node backup profile
+      ansible.builtin.include_vars:
+        file: "{{ profiles_dir }}/{{ inventory_hostname }}.yml"
+        name: _profile_node
+      when: node_profile_stat.stat.exists | default(false)
+
+    - name: Merge effective backup list (backup_profiles.d overrides host_vars)
+      ansible.builtin.set_fact:
+        file_sync_list: >-
+          {{
+            (_profile_common.backup_common | default(backup_common | default([])))
+            + (_profile_node.backup_host | default(backup_host | default([])))
+            + (_profile_node.backup_configs | default(backup_configs | default([])))
+            + (_profile_node.backup_secrets | default(backup_secrets | default([])))
+            + (_profile_node.backup | default(legacy_backup_list))
+          }}
+        repo_base_map:
+          configs: "{{ configs_repo_dir }}/nodes/{{ inventory_hostname }}"
+          secret: "{{ secret_repo_dir }}/nodes/{{ inventory_hostname }}"
+
+    - name: Ensure target backup repo directories exist on controller
+      ansible.builtin.file:
+        path: "{{ repo_base_map[item.target_repo | default('configs')] }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ file_sync_list }}"
+      when:
+        - (item.target_repo | default('configs')) != 'secret' or (include_secrets | bool)
+        - item.dest is defined and item.dest | length > 0
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+    # --------------------------------------------------------------------------
+    # 1. Single file backup (kind: file)
+    # --------------------------------------------------------------------------
+    - name: Fetch single file targets
       ansible.builtin.fetch:
         src: "{{ item.src }}"
-        dest: "{{ configs_repo_dir }}/{{ inventory_hostname }}/{{ item.dest }}"
+        dest: "{{ repo_base_map[item.target_repo | default('configs')] }}/{{ item.dest }}"
         flat: yes
       loop: "{{ file_sync_list }}"
-      ignore_errors: true
       when:
+        - (item.kind | default('file')) == 'file'
+        - (item.target_repo | default('configs')) != 'secret' or (include_secrets | bool)
         - item.src is defined and item.src | length > 0
         - item.dest is defined and item.dest | length > 0
+      ignore_errors: "{{ not (item.required | default(true) | bool) }}"
+
+    # --------------------------------------------------------------------------
+    # 2. Glob backup (kind: glob)
+    # --------------------------------------------------------------------------
+    - name: Expand glob patterns on remote node
+      ansible.builtin.find:
+        paths: "{{ item.src | dirname }}"
+        patterns: "{{ item.src | basename }}"
+        hidden: true
+        file_type: file
+      loop: "{{ file_sync_list }}"
+      register: glob_matches
+      when:
+        - (item.kind | default('file')) == 'glob'
+        - (item.target_repo | default('configs')) != 'secret' or (include_secrets | bool)
+        - item.src is defined and item.src | length > 0
+        - item.dest is defined and item.dest | length > 0
+      ignore_errors: "{{ not (item.required | default(true) | bool) }}"
+
+    - name: Fetch matched glob files
+      ansible.builtin.fetch:
+        src: "{{ item.1.path }}"
+        dest: "{{ repo_base_map[item.0.item.target_repo | default('configs')] }}/{{ item.0.item.dest | regex_replace('/$', '') }}/{{ item.1.path | basename }}"
+        flat: yes
+      loop: "{{ glob_matches.results | default([]) | subelements('files', skip_missing=True) }}"
+      when:
+        - item.0 is not skipped
+        - item.0 is not failed
+      ignore_errors: "{{ not (item.0.item.required | default(true) | bool) }}"
+
+    # --------------------------------------------------------------------------
+    # 3. Command snapshot backup (kind: command)
+    # --------------------------------------------------------------------------
+    - name: Execute snapshot commands on remote node
+      ansible.builtin.shell: "{{ item.cmd }}"
+      loop: "{{ file_sync_list }}"
+      register: cmd_outputs
+      changed_when: false
+      when:
+        - (item.kind | default('file')) == 'command'
+        - (item.target_repo | default('configs')) != 'secret' or (include_secrets | bool)
+        - item.cmd is defined and item.cmd | length > 0
+        - item.dest is defined and item.dest | length > 0
+      ignore_errors: "{{ not (item.required | default(true) | bool) }}"
+
+    - name: Ensure snapshot parent directories exist on controller
+      ansible.builtin.file:
+        path: "{{ (repo_base_map[item.item.target_repo | default('configs')] ~ '/' ~ item.item.dest) | dirname }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ cmd_outputs.results | default([]) }}"
+      when:
+        - item is not skipped
+        - item is not failed
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+    - name: Write command snapshot outputs to controller
+      ansible.builtin.copy:
+        content: "{{ item.stdout }}\n"
+        dest: "{{ repo_base_map[item.item.target_repo | default('configs')] }}/{{ item.item.dest }}"
+        mode: '0644'
+      loop: "{{ cmd_outputs.results | default([]) }}"
+      when:
+        - item is not skipped
+        - item is not failed
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"

@@ -14,6 +14,7 @@ OpenLabOps Cluster Package Upgrade & Maintenance Suite (lab-upgrade)
 import os
 import re
 import sys
+import json
 import time
 import shlex
 import shutil
@@ -47,55 +48,8 @@ def _cleanup_upgrade_logs():
 
 atexit.register(_cleanup_upgrade_logs)
 
-ANSI_PATTERN = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
-
-
-def strip_ansi(s: str) -> str:
-    """去除字串中之 ANSI 跳脫色彩字元"""
-    return ANSI_PATTERN.sub('', s)
-
-
-def pad_visible(s: str, width: int) -> str:
-    """依可見字元長度對齊，避免 ANSI 顏色控制碼導致表格錯位"""
-    vis_len = len(strip_ansi(s))
-    pad = max(0, width - vis_len)
-    return s + (" " * pad)
-
-
-def extract_stage_summary(line: str) -> str:
-    """從套件管理器輸出中提取精簡進度標籤 (最多 36 字元)"""
-    clean = strip_ansi(line).strip()
-    if not clean:
-        return ""
-
-    # DNF / TDNF / Yum 模式
-    if "Downloading Packages" in clean:
-        return "下載套件包中..."
-    if "Running transaction" in clean or "Verifying" in clean:
-        return "執行交易與套件驗證中..."
-    if "Complete!" in clean or "done!" in clean:
-        return "套件安裝與交易完成"
-
-    for prefix in ("Upgrading:", "Installing:", "Upgrading", "Installing"):
-        if clean.startswith(prefix):
-            parts = clean[len(prefix):].strip().split()
-            if parts:
-                return f"安裝: {parts[0][:26]}"
-            return f"處理: {prefix.rstrip(':')}"
-
-    # Arch pacman / yay 模式
-    if "downloading" in clean.lower():
-        parts = clean.split()
-        if parts:
-            return f"下載: {parts[-1][:26]}"
-    if "upgrading" in clean.lower() or "installing" in clean.lower():
-        parts = clean.split()
-        if parts:
-            return f"安裝: {parts[-1][:26]}"
-
-    if len(clean) <= 36:
-        return clean
-    return clean[:33] + "..."
+from core.ui_theme import pad_cjk as pad_visible, strip_ansi
+from core.upgrade_core import build_remote_upgrade_command, extract_stage_summary
 
 
 def get_upgrade_command(target: dict) -> tuple:
@@ -105,7 +59,6 @@ def get_upgrade_command(target: dict) -> tuple:
     mgr = target.get("mgr", "pkg")
     target_user = target.get("target_user") or target.get("user") or get_ansible_user()
     ssh_dest = shlex.quote(f"{target_user}@{host_addr}")
-    ssh_key = shlex.quote(ANSIBLE_KEY)
 
     if target.get("ssh_target"):
         tokens = [os.path.expanduser(tok) if tok.startswith("~") else tok for tok in shlex.split(target["ssh_target"])]
@@ -125,26 +78,12 @@ def get_upgrade_command(target: dict) -> tuple:
             return "sudo dnf upgrade -y", "local"
         return "yay -Syu --noconfirm --needed", "local"
 
-    remote_cmds = {
-        "dnf": ("sudo dnf upgrade -y", "remote_dnf"),
-        "yum": ("sudo dnf upgrade -y", "remote_dnf"),
-        "apt": ("sudo DEBIAN_FRONTEND=noninteractive apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y", "remote_apt"),
-        "pacman": ("sudo pacman -Syu --noconfirm", "remote_pacman"),
-        "apk": ("sudo apk update && sudo apk upgrade", "remote_apk"),
-        "tdnf": ("sudo tdnf update -y", "remote_photon"),
-    }
-    if mgr in remote_cmds:
-        remote_body, mode = remote_cmds[mgr]
-        cmd = f"ssh -o BatchMode=yes {ssh_target_expr} '{remote_body}'"
-        return cmd, mode
-
-    if not is_openlab():
-        if mgr == "pkg" and hname.split(".")[0].lower() == "gateway":
-            # Gateway (Base System + Ports/Pkg)
-            cmd = f"ssh -o BatchMode=yes {ssh_target_expr} \"sh -c 'if sudo system-update updatesready >/dev/null 2>&1; then sudo system-update install; fi; sudo pkg upgrade -y'\""
-            return cmd, "remote_bsd"
-
-    return "", f"不支援自動升級或嵌入式系統: {hname}"
+    return build_remote_upgrade_command(
+        mgr=mgr,
+        ssh_target_expr=ssh_target_expr,
+        hostname=hname,
+        is_openlab_mode=is_openlab(),
+    )
 
 
 class NodeUpgradeState:
@@ -569,8 +508,11 @@ def main():
     parser = argparse.ArgumentParser(prog="lab-upgrade", description=t("upgrade.cli_desc", "OpenLabOps Cluster Package Upgrade (lab-upgrade)"))
     parser.add_argument("hosts", nargs="*", help=t("upgrade.cli_hosts", "Target nodes to upgrade (default: auto-select nodes with pending updates)"))
     parser.add_argument("-s", "--serial", action="store_true", help=t("upgrade.cli_serial", "Run serial single-node upgrade with streaming logs (default: parallel dashboard)"))
-    parser.add_argument("-f", "--force", action="store_true", help=t("upgrade.cli_force", "Start upgrade without confirmation"))
+    parser.add_argument("-f", "--force", "--yes", dest="force", action="store_true", help=t("upgrade.cli_force", "Start upgrade without confirmation"))
     parser.add_argument("-v", "--version", action="store_true", help=t("common.cli_version", "Show version information"))
+    parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="Preview upgrade target selection without running upgrades")
+    parser.add_argument("--non-interactive", action="store_true", help="Non-interactive mode (aligns with L2 CLI contract)")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON result")
 
     args = parser.parse_args()
 
@@ -579,11 +521,17 @@ def main():
         print_version("OpenLabOps Cluster Package Upgrade (lab-upgrade)")
         return
 
+    targets = [h.strip().lower() for h in args.hosts if h.strip()]
+    if args.dry_run:
+        target_str = ",".join(targets) if targets else "auto"
+        payload = {"tool": "lab-upgrade", "action": "upgrade", "dry_run": True, "ok": True, "target": target_str, "message": f"Would run package upgrade (serial={bool(args.serial)}, target={target_str})"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[DRY-RUN] {payload['message']}")
+        return
+
     from core.lockout import enforce_lockout_guard
     enforce_lockout_guard("lab-upgrade")
 
-    targets = [h.strip().lower() for h in args.hosts if h.strip()]
-    upgrade_cluster(target_hosts=targets, force=args.force, serial=args.serial)
+    upgrade_cluster(target_hosts=targets, force=(args.force or args.non_interactive), serial=args.serial)
 
 
 if __name__ == "__main__":

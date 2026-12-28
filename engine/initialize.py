@@ -54,19 +54,60 @@ CONF_NODES_DIR = CONF_DIR / "nodes"
 INVENTORY_DIR = OPS_DIR / "ansible" / "inventory"
 
 
-def _get_work_dir() -> Optional[Path]:
-    val = os.environ.get("LAB_INIT_WORK_DIR") or os.environ.get("LAB_INIT_WORK_DIR")
-    return Path(val) if val else None
+from engine.ops.base import (
+    get_work_dir as _get_work_dir,
+    get_nodes_dir as _ops_get_nodes_dir,
+    get_inventory_dir as _ops_get_inventory_dir,
+)
+from engine.ops.init import (
+    GiteaResponse as _GiteaResponse,
+    gitea_urlopen as _ops_gitea_urlopen,
+    validate_github_token as _ops_validate_github_token,
+    ensure_gitea_organization as _ops_ensure_gitea_organization,
+    provision_github_secret_to_gitea as _ops_provision_github_secret_to_gitea,
+    detect_local_network_context,
+    run_environment_preflight_checks as _ops_run_environment_preflight_checks,
+    generate_ephemeral_key_pair as _ops_generate_ephemeral_key_pair,
+)
+from engine.ops.fed import (
+    FEDERATION_REPO_TYPES,
+    fetch_gitea_runner_token as _fed_fetch_gitea_runner_token,
+    provision_gitea_ci_bot as _fed_provision_gitea_ci_bot,
+    provision_gitea_master_token as _fed_provision_gitea_master_token,
+    provision_gitea_federation_repos as _fed_provision_gitea_federation_repos,
+    push_federation_baselines_to_gitea as _fed_push_federation_baselines_to_gitea,
+    push_fresh_configs_and_secrets_to_gitea as _fed_push_fresh_configs_and_secrets_to_gitea,
+)
+from engine.ops.deploy import (
+    deploy_compose_service as _ops_deploy_compose_service,
+    deploy_ops_tools_and_configs as _ops_deploy_ops_tools_and_configs,
+    export_site_manifest as _ops_export_site_manifest,
+)
+from engine.ops.rotate import (
+    run_key_rotation_handover as _ops_run_key_rotation_handover,
+)
+from engine.ui.wiz import (
+    C_RESET,
+    C_BOLD,
+    C_DIM,
+    C_RED,
+    C_GREEN,
+    C_YELLOW,
+    C_BLUE,
+    C_MAGENTA,
+    C_CYAN,
+    ui_banner,
+    interactive_prompt,
+    step_header,
+)
 
 
 def _get_nodes_dir() -> Path:
-    wd = _get_work_dir()
-    return (wd / "conf" / "nodes") if wd else CONF_NODES_DIR
+    return _ops_get_nodes_dir(OPS_DIR)
 
 
 def _get_inventory_dir() -> Path:
-    wd = _get_work_dir()
-    return (wd / "ansible" / "inventory") if wd else INVENTORY_DIR
+    return _ops_get_inventory_dir(OPS_DIR)
 
 
 def _get_tools_config_path() -> Path:
@@ -90,549 +131,45 @@ from engine.i18n import (
     SUPPORTED_LOCALES
 )
 
-# ANSI Colors for Rich TUI
-C_RESET = "\033[0m"
-C_BOLD = "\033[1m"
-C_DIM = "\033[2m"
-C_RED = "\033[31m"
-C_GREEN = "\033[32m"
-C_YELLOW = "\033[33m"
-C_BLUE = "\033[34m"
-C_MAGENTA = "\033[35m"
-C_CYAN = "\033[36m"
 
-
-def ui_banner():
-    print(f"\n{C_BOLD}{C_CYAN}╔══════════════════════════════════════════════════════════════════════╗")
-    print("║        OpenLabOps Master Operations Engine: Day-0 Init Wizard         ║")
-    print("║     Zero External Dependencies | 100% Native Production Suite        ║")
-    print(f"╚══════════════════════════════════════════════════════════════════════╝{C_RESET}\n")
-
-
-def interactive_prompt(prompt_text, default=None, is_secret=False):
-    suffix = f" [{default}]" if default else ""
-    full_prompt = f"{C_CYAN}{prompt_text}{suffix}: {C_RESET}"
-    if is_secret:
-        if sys.stdin.isatty():
-            val = getpass.getpass(full_prompt)
-        else:
-            print(full_prompt, end="", flush=True)
-            val = sys.stdin.readline().strip()
-    else:
-        val = input(full_prompt).strip()
-    return val if val else default
-
-
-def step_header(step_num, total_steps, title):
-    print(f"\n{C_BOLD}{C_BLUE}[Step {step_num}/{total_steps}] {title}{C_RESET}")
-    print(f"{C_DIM}{'─' * 60}{C_RESET}")
+def _gitea_urlopen(req: urllib.request.Request, timeout: int = 5) -> _GiteaResponse:
+    """統一轉呼 engine.ops.init.gitea_urlopen。"""
+    return _ops_gitea_urlopen(req, timeout=timeout, ops_dir=OPS_DIR)
 
 
 def validate_github_token(token):
-    """驗證 GitHub PAT 有效性並取得登入身分 (100% Python 標準庫)"""
-    if not token:
-        return False, "Empty token"
-    req = urllib.request.Request(
-        "https://api.github.com/user",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "User-Agent": "OpenLabOps-Operations-Engine",
-            "Accept": "application/vnd.github.v3+json"
-        }
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            return True, data.get("login", "unknown")
-    except urllib.error.HTTPError as e:
-        return False, f"HTTP {e.code}: {e.reason}"
-    except Exception as e:
-        return False, str(e)
-
-
-FEDERATION_REPO_TYPES = ["operations", "workflows", "configs", "secrets"]
+    """委託 engine.ops.init.validate_github_token。"""
+    return _ops_validate_github_token(token, ops_dir=OPS_DIR)
 
 
 def ensure_gitea_organization(base_url, auth_str, org_name):
-    """
-    確保 Gitea 組織存在，若不存在則主動透過 REST API 建立。
-    100% Python 3 標準庫 [INV-01]，冪等安全。
-    """
-    check_req = urllib.request.Request(
-        f"{base_url}/api/v1/orgs/{org_name}",
-        headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"}
-    )
-    try:
-        with urllib.request.urlopen(check_req, timeout=5) as resp:
-            if resp.status == 200:
-                return True, "Already Exists"
-    except urllib.error.HTTPError as e:
-        if e.code != 404:
-            return False, f"HTTP {e.code}"
-    except Exception as e:
-        return False, str(e)
-
-    payload = json.dumps({
-        "username": org_name,
-        "visibility": "public",
-        "description": "OpenLabOps Private Cloud Infrastructure Organization",
-        "repo_admin_change_team_access": True
-    }).encode("utf-8")
-    create_req = urllib.request.Request(
-        f"{base_url}/api/v1/orgs",
-        data=payload,
-        headers={
-            "Authorization": f"Basic {auth_str}",
-            "Content-Type": "application/json",
-            "User-Agent": "OpenLabOps-Init"
-        },
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(create_req, timeout=5) as resp:
-            if resp.status in (200, 201):
-                return True, "Created"
-    except urllib.error.HTTPError as e:
-        if e.code == 409:
-            return True, "Already Exists"
-        return False, f"HTTP {e.code}"
-    except Exception as e:
-        return False, str(e)
-
-    return False, "Failed to create organization"
+    """委託 engine.ops.init.ensure_gitea_organization。"""
+    return _ops_ensure_gitea_organization(base_url, auth_str, org_name, ops_dir=OPS_DIR)
 
 
 def provision_gitea_ci_bot(base_url, auth_str, gitea_user, gitea_password, org_name, repo_prefix):
-    """
-    透過 Gitea REST API 自動簽發具備 Write 權限之自動化 Token，並加入組織與團隊。
-    落地至 /usr/local/bin/{repo_prefix}/.gitea_token 與 ~/.gitea_token (0600)。
-    """
-    import secrets
-    bot_user = "ci-bot"
-    parsed_g_host = urllib.parse.urlparse(base_url).hostname or "openlab.local"
-    bot_email = f"ci-bot@{parsed_g_host}"
-    bot_password = f"ci_bot_{secrets.token_hex(16)}"
-
-    # 解析真實 username
-    actual_username = gitea_user
-    try:
-        user_req = urllib.request.Request(
-            f"{base_url}/api/v1/user",
-            headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"}
-        )
-        with urllib.request.urlopen(user_req, timeout=5) as resp:
-            if resp.status == 200:
-                u_data = json.loads(resp.read().decode("utf-8"))
-                actual_username = u_data.get("username", u_data.get("login", gitea_user))
-    except Exception:
-        pass
-
-    # 1. 建立或確認 ci-bot 使用者
-    create_user_payload = json.dumps({
-        "source_id": 0,
-        "login_name": bot_user,
-        "username": bot_user,
-        "email": bot_email,
-        "password": bot_password,
-        "must_change_password": False,
-        "visibility": "private"
-    }).encode("utf-8")
-
-    user_req = urllib.request.Request(
-        f"{base_url}/api/v1/admin/users",
-        data=create_user_payload,
-        headers={
-            "Authorization": f"Basic {auth_str}",
-            "Content-Type": "application/json",
-            "User-Agent": "OpenLabOps-Init"
-        },
-        method="POST"
+    """委託 engine.ops.fed.provision_gitea_ci_bot。"""
+    return _fed_provision_gitea_ci_bot(
+        base_url, auth_str, gitea_user, gitea_password, org_name, repo_prefix,
+        ops_dir=OPS_DIR, tools_config_path=_get_tools_config_path(), emit=print,
     )
-    try:
-        with urllib.request.urlopen(user_req, timeout=5) as resp:
-            pass
-    except urllib.error.HTTPError as e:
-        if e.code == 409:
-            # ci-bot 已存在，由管理員重設其密碼確保後續 Token 簽發順利
-            try:
-                patch_payload = json.dumps({"password": bot_password, "login_name": bot_user, "source_id": 0}).encode("utf-8")
-                patch_req = urllib.request.Request(
-                    f"{base_url}/api/v1/admin/users/{bot_user}",
-                    data=patch_payload,
-                    headers={
-                        "Authorization": f"Basic {auth_str}",
-                        "Content-Type": "application/json",
-                        "User-Agent": "OpenLabOps-Init"
-                    },
-                    method="PATCH"
-                )
-                with urllib.request.urlopen(patch_req, timeout=5):
-                    pass
-            except Exception:
-                pass
-    except Exception:
-        pass
-
-    # 2. 依據 [docs/security/action-secrets-spec.md] 4.3 節規範：
-    #    A. 將 ci-bot 加入組織
-    try:
-        org_member_req = urllib.request.Request(
-            f"{base_url}/api/v1/orgs/{org_name}/members/{bot_user}",
-            headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"},
-            method="PUT"
-        )
-        with urllib.request.urlopen(org_member_req, timeout=5):
-            pass
-    except Exception:
-        pass
-
-    #    B. 依據 Step 2.2 規範：若 ci-bot 存在於 Owners 團隊，必須立即移除 (確保非 Admin/Owner)
-    try:
-        teams_req = urllib.request.Request(
-            f"{base_url}/api/v1/orgs/{org_name}/teams",
-            headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"}
-        )
-        with urllib.request.urlopen(teams_req, timeout=5) as t_resp:
-            if t_resp.status == 200:
-                teams = json.loads(t_resp.read().decode("utf-8"))
-                for tm in teams:
-                    if tm.get("name") in ("Owners", "owners"):
-                        owners_id = tm.get("id")
-                        del_owner_req = urllib.request.Request(
-                            f"{base_url}/api/v1/teams/{owners_id}/members/{bot_user}",
-                            headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"},
-                            method="DELETE"
-                        )
-                        try:
-                            with urllib.request.urlopen(del_owner_req, timeout=5):
-                                pass
-                        except Exception:
-                            pass
-                        break
-    except Exception:
-        pass
-
-    bot_team_id = None
-    try:
-        # C. 查詢 CI-Dispatchers 團隊
-        teams_req = urllib.request.Request(
-            f"{base_url}/api/v1/orgs/{org_name}/teams",
-            headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"}
-        )
-        with urllib.request.urlopen(teams_req, timeout=5) as t_resp:
-            if t_resp.status == 200:
-                teams = json.loads(t_resp.read().decode("utf-8"))
-                for tm in teams:
-                    if tm.get("name") in ("CI-Dispatchers", "ci-dispatchers"):
-                        bot_team_id = tm.get("id")
-                        break
-
-        # D. 若專屬 CI-Dispatchers 寫入團隊不存在，建立最小權限團隊 (permission: write, 嚴格限定 prefix-workflows 專庫)
-        if not bot_team_id:
-            create_team_payload = json.dumps({
-                "name": "CI-Dispatchers",
-                "description": "Automated workflow dispatchers (Isolated strictly to workflows repository)",
-                "permission": "write",
-                "can_create_org_repo": False,
-                "includes_all_repositories": False
-            }).encode("utf-8")
-            create_team_req = urllib.request.Request(
-                f"{base_url}/api/v1/orgs/{org_name}/teams",
-                data=create_team_payload,
-                headers={"Authorization": f"Basic {auth_str}", "Content-Type": "application/json", "User-Agent": "OpenLabOps-Init"},
-                method="POST"
-            )
-            with urllib.request.urlopen(create_team_req, timeout=5) as ct_resp:
-                if ct_resp.status in (200, 201):
-                    ct_data = json.loads(ct_resp.read().decode("utf-8"))
-                    bot_team_id = ct_data.get("id")
-
-        # E. 實體隔離：將團隊唯一綁定至 prefix-workflows 倉庫 (嚴格禁止綁定 operations / secrets)
-        if bot_team_id:
-            workflows_repo = f"{repo_prefix}-workflows"
-            add_repo_req = urllib.request.Request(
-                f"{base_url}/api/v1/teams/{bot_team_id}/repos/{org_name}/{workflows_repo}",
-                headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"},
-                method="PUT"
-            )
-            try:
-                with urllib.request.urlopen(add_repo_req, timeout=5):
-                    pass
-            except Exception:
-                pass
-
-            # F. 將 ci-bot 加入 CI-Dispatchers 團隊
-            add_team_req = urllib.request.Request(
-                f"{base_url}/api/v1/teams/{bot_team_id}/members/{bot_user}",
-                headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"},
-                method="PUT"
-            )
-            with urllib.request.urlopen(add_team_req, timeout=5):
-                pass
-    except Exception:
-        pass
-
-    # 3. 簽發 ci-bot 專用受限 Token (依規範由 ci-bot 帳號簽發，非管理員帳號)
-    token_name = f"{repo_prefix}-ci-token-{int(time.time())}"
-    token_payload = json.dumps({
-        "name": token_name,
-        "scopes": ["all"]
-    }).encode("utf-8")
-
-    ci_token = ""
-
-    # 優先調用 Admin API 為 ci-bot 簽發 Token
-    admin_token_req = urllib.request.Request(
-        f"{base_url}/api/v1/admin/users/{bot_user}/tokens",
-        data=token_payload,
-        headers={
-            "Authorization": f"Basic {auth_str}",
-            "Content-Type": "application/json",
-            "User-Agent": "OpenLabOps-Init"
-        },
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(admin_token_req, timeout=5) as resp:
-            if resp.status in (200, 201):
-                data = json.loads(resp.read().decode("utf-8"))
-                ci_token = data.get("sha1", data.get("token", ""))
-    except Exception:
-        pass
-
-    # 備援：ci-bot 自身 Basic Auth 簽發
-    if not ci_token:
-        bot_auth = base64.b64encode(f"{bot_user}:{bot_password}".encode("utf-8")).decode("ascii")
-        bot_token_req = urllib.request.Request(
-            f"{base_url}/api/v1/users/{bot_user}/tokens",
-            data=token_payload,
-            headers={
-                "Authorization": f"Basic {bot_auth}",
-                "Content-Type": "application/json",
-                "User-Agent": "OpenLabOps-Init"
-            },
-            method="POST"
-        )
-        try:
-            with urllib.request.urlopen(bot_token_req, timeout=5) as resp:
-                if resp.status in (200, 201):
-                    data = json.loads(resp.read().decode("utf-8"))
-                    ci_token = data.get("sha1", data.get("token", ""))
-        except Exception:
-            pass
-
-    # 4. 自動寫入本機 Token 檔案 (0600, atomic os.open)
-    if ci_token:
-        def _write_atomic_secret(secret_path: Path, secret_val: str):
-            secret_path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(str(secret_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            try:
-                os.fchmod(fd, 0o600)
-                os.write(fd, (secret_val.strip() + "\n").encode("utf-8"))
-            finally:
-                os.close(fd)
-
-        # A. 寫入 /usr/local/bin/{repo_prefix}/.gitea_token (規格唯一指定路徑)
-        sys_token_file = Path(f"/usr/local/bin/{repo_prefix}/.gitea_token")
-        try:
-            _write_atomic_secret(sys_token_file, ci_token)
-        except Exception:
-            try:
-                import pwd
-                cur_user = pwd.getpwuid(os.getuid()).pw_name
-                subprocess.run(["sudo", "mkdir", "-p", str(sys_token_file.parent)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(
-                    ["sudo", "tee", str(sys_token_file)],
-                    input=(ci_token.strip() + "\n").encode("utf-8"),
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL
-                )
-                subprocess.run(["sudo", "chown", cur_user, str(sys_token_file)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(["sudo", "chmod", "0600", str(sys_token_file)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception as e:
-                print(f"    {C_YELLOW}[!] Warning: Could not write {sys_token_file}: {e}{C_RESET}")
-
-        # C. 寫入 Gitea URL 到系統路徑 /usr/local/bin/{repo_prefix}/.gitea_url
-        for u_path in [Path.home() / ".gitea_url", Path(f"/usr/local/bin/{repo_prefix}/.gitea_url")]:
-            try:
-                u_path.parent.mkdir(parents=True, exist_ok=True)
-                u_path.write_text(base_url.strip() + "\n", encoding="utf-8")
-                u_path.chmod(0o644)
-            except Exception:
-                pass
-
-        # D. 動態更新 tools.config.json 內部 URL、組織與聯邦倉庫 (寫入 /tmp 工作區，不污染 repo)
-        tools_cfg = _get_tools_config_path()
-        if tools_cfg.exists():
-            try:
-                cfg_data = json.loads(tools_cfg.read_text(encoding="utf-8"))
-                g_cfg = cfg_data.setdefault("gitea", {})
-                g_cfg["url"] = base_url.strip()
-                g_cfg["owner"] = org_name
-                g_repos = g_cfg.setdefault("repos", {})
-                g_repos["workflows"] = f"{repo_prefix}-workflows"
-                g_repos["configs"] = f"{repo_prefix}-configs"
-                g_repos["secrets"] = f"{repo_prefix}-secrets"
-                tools_cfg.write_text(json.dumps(cfg_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            except Exception:
-                pass
-
-        return True, ci_token
-
-    return False, "Failed to provision token"
 
 
 def provision_gitea_master_token(base_url, auth_str, gitea_user, org_name, repo_prefix):
-    """
-    為 Gitea 管理員帳號簽發最高權限 MASTER_TOKEN，並登記至組織層級 Actions Secrets。
-    依據 [docs/security/action-secrets-spec.md] 規範，嚴禁落地本機。
-    """
-    # 透過 GET /api/v1/user 解析真實 username，避免使用者輸入 email (如 labadmin@domain.com) 導致 /users/{email}/tokens 404
-    actual_username = gitea_user
-    try:
-        user_req = urllib.request.Request(
-            f"{base_url}/api/v1/user",
-            headers={
-                "Authorization": f"Basic {auth_str}",
-                "User-Agent": "OpenLabOps-Init"
-            }
-        )
-        with urllib.request.urlopen(user_req, timeout=5) as resp:
-            if resp.status == 200:
-                u_data = json.loads(resp.read().decode("utf-8"))
-                actual_username = u_data.get("username", u_data.get("login", gitea_user))
-    except Exception:
-        pass
-
-    token_name = f"{repo_prefix}-master-token-{int(time.time())}"
-    token_payload = json.dumps({
-        "name": token_name,
-        "scopes": ["all"]
-    }).encode("utf-8")
-
-    master_token = ""
-    req = urllib.request.Request(
-        f"{base_url}/api/v1/users/{actual_username}/tokens",
-        data=token_payload,
-        headers={
-            "Authorization": f"Basic {auth_str}",
-            "Content-Type": "application/json",
-            "User-Agent": "OpenLabOps-Init"
-        },
-        method="POST"
+    """委託 engine.ops.fed.provision_gitea_master_token。"""
+    return _fed_provision_gitea_master_token(
+        base_url, auth_str, gitea_user, org_name, repo_prefix, ops_dir=OPS_DIR,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            if resp.status in (200, 201):
-                data = json.loads(resp.read().decode("utf-8"))
-                master_token = data.get("sha1", data.get("token", ""))
-    except Exception as e:
-        return False, str(e)
-
-    if master_token:
-        # 1. 登記 MASTER_TOKEN
-        secret_payload = json.dumps({"data": master_token}).encode("utf-8")
-        secret_req = urllib.request.Request(
-            f"{base_url}/api/v1/orgs/{org_name}/actions/secrets/MASTER_TOKEN",
-            data=secret_payload,
-            headers={
-                "Authorization": f"Basic {auth_str}",
-                "Content-Type": "application/json",
-                "User-Agent": "OpenLabOps-Init"
-            },
-            method="PUT"
-        )
-        try:
-            with urllib.request.urlopen(secret_req, timeout=5) as resp:
-                pass
-        except Exception:
-            pass
-
-        # 2. 登記 GITEA_HOST 與 ORG_NAME 供 Actions 流程自我定位
-        parsed_b = urllib.parse.urlparse(base_url)
-        ghost = parsed_b.netloc or parsed_b.hostname or "gitea.lab"
-
-        for var_k, var_v in [("GITEA_HOST", ghost), ("ORG_NAME", org_name)]:
-            v_payload = json.dumps({"data": var_v}).encode("utf-8")
-            # 登記至 Secrets
-            s_req = urllib.request.Request(
-                f"{base_url}/api/v1/orgs/{org_name}/actions/secrets/{var_k}",
-                data=v_payload,
-                headers={"Authorization": f"Basic {auth_str}", "Content-Type": "application/json", "User-Agent": "OpenLabOps-Init"},
-                method="PUT"
-            )
-            try:
-                with urllib.request.urlopen(s_req, timeout=5): pass
-            except Exception: pass
-            # 登記至 Variables
-            var_req = urllib.request.Request(
-                f"{base_url}/api/v1/orgs/{org_name}/actions/variables/{var_k}",
-                data=json.dumps({"value": var_v}).encode("utf-8"),
-                headers={"Authorization": f"Basic {auth_str}", "Content-Type": "application/json", "User-Agent": "OpenLabOps-Init"},
-                method="PUT"
-            )
-            try:
-                with urllib.request.urlopen(var_req, timeout=5): pass
-            except Exception: pass
-
-        return True, "MASTER_TOKEN registered"
-
-    return False, "Failed to generate master token"
 
 
 def provision_gitea_federation_repos(gitea_url, gitea_user, gitea_password, org_name, repo_prefix):
-    """
-    透過 Gitea REST API 在指定組織下自動建立 5 大下游聯邦倉庫 (ansible, configs, secrets, tools, workflows)。
-    嚴格綁定組織層級 [INV-03]，100% Python 3 標準庫 [INV-01]，冪等安全。
-    """
-    auth_str = base64.b64encode(f"{gitea_user}:{gitea_password}".encode("utf-8")).decode("ascii")
-    base_url = gitea_url.rstrip("/")
-    created_repos = []
-
-    # 1. 確保組織存在
-    org_ok, org_msg = ensure_gitea_organization(base_url, auth_str, org_name)
-    print(f"  • Ensuring Gitea Organization '{org_name}'... [{org_msg}]")
-
-    # 2. 自動建立 5 大聯邦倉庫於組織底下
-    for r_type in FEDERATION_REPO_TYPES:
-        repo_name = f"{repo_prefix}-{r_type}"
-        payload = json.dumps({
-            "name": repo_name,
-            "private": True,
-            "description": f"OpenLabOps Federation Component: {r_type.upper()}",
-            "auto_init": False
-        }).encode("utf-8")
-
-        ep = f"{base_url}/api/v1/orgs/{org_name}/repos"
-        req = urllib.request.Request(
-            ep,
-            data=payload,
-            headers={
-                "Authorization": f"Basic {auth_str}",
-                "Content-Type": "application/json",
-                "User-Agent": "OpenLabOps-Init"
-            },
-            method="POST"
-        )
-        repo_status = None
-        try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                if resp.status in (200, 201):
-                    repo_status = f"{org_name}/{repo_name} (Created)"
-        except urllib.error.HTTPError as e:
-            if e.code == 409:
-                repo_status = f"{org_name}/{repo_name} (Already Exists)"
-            else:
-                repo_status = f"{org_name}/{repo_name} (HTTP {e.code})"
-        except Exception as e:
-            repo_status = f"{org_name}/{repo_name} (Error: {e})"
-
-        created_repos.append(repo_status or f"{org_name}/{repo_name} (Pending)")
-
-    # 3. 自動配置 ci-bot 與本機 .gitea_token (外部 CLI 觸發專用)
-    bot_ok, bot_token = provision_gitea_ci_bot(base_url, auth_str, gitea_user, gitea_password, org_name, repo_prefix)
-    if bot_ok:
+    """委託 engine.ops.fed.provision_gitea_federation_repos，並保留終端卡片輸出。"""
+    res = _fed_provision_gitea_federation_repos(
+        gitea_url, gitea_user, gitea_password, org_name, repo_prefix,
+        ops_dir=OPS_DIR, tools_config_path=_get_tools_config_path(), emit=print,
+    )
+    if res["bot_ok"]:
+        bot_token = res["bot_token"] or ""
         print(f"\n  {C_BOLD}{C_GREEN}╔══════════════════════════════════════════════════════════════════════╗{C_RESET}")
         print(f"  {C_BOLD}{C_GREEN}║              🔑 GITEA AUTOMATION TOKEN ISSUED (ci-bot)               ║{C_RESET}")
         print(f"  {C_BOLD}{C_GREEN}╠══════════════════════════════════════════════════════════════════════╣{C_RESET}")
@@ -643,481 +180,45 @@ def provision_gitea_federation_repos(gitea_url, gitea_user, gitea_password, org_
         print(f"  ║ {C_CYAN}Scope & Role{C_RESET}   : External CLI Trigger (Non-Action-Secret)")
         print(f"  {C_BOLD}{C_GREEN}╚══════════════════════════════════════════════════════════════════════╝{C_RESET}\n")
     else:
-        print(f"  • Provisioning Gitea Robot Account 'ci-bot'... {C_YELLOW}[!] Warning: {bot_token}{C_RESET}")
+        print(f"  • Provisioning Gitea Robot Account 'ci-bot'... {C_YELLOW}[!] Warning: {res['bot_msg']}{C_RESET}")
 
-    # 4. 自動為管理員簽發全權限 MASTER_TOKEN 並登記至 Org Secrets (不落地本機)
-    master_ok, master_msg = provision_gitea_master_token(base_url, auth_str, gitea_user, org_name, repo_prefix)
-    if master_ok:
+    if res["master_ok"]:
         print(f"  • Registering Gitea Admin 'MASTER_TOKEN' to Actions Secrets... {C_GREEN}[✓] Registered ({org_name}){C_RESET}")
     else:
-        print(f"  • Registering Gitea Admin 'MASTER_TOKEN' to Actions Secrets... {C_YELLOW}[!] Note: {master_msg}{C_RESET}")
+        print(f"  • Registering Gitea Admin 'MASTER_TOKEN' to Actions Secrets... {C_YELLOW}[!] Note: {res['master_msg']}{C_RESET}")
 
-    # 5. 設定 Org Actions Variables (GIT_HOST, ORG_NAME) 避免工作流硬編碼
-    gitea_host_val = base_url.replace("http://", "").replace("https://", "").rstrip("/")
-    for var_name, var_val in [("GIT_HOST", gitea_host_val), ("ORG_NAME", org_name)]:
-        var_url = f"{base_url}/api/v1/orgs/{org_name}/actions/variables/{var_name}"
-        var_payload = json.dumps({"name": var_name, "value": var_val}).encode("utf-8")
-        for method in ("PUT", "POST"):
-            try:
-                vreq = urllib.request.Request(
-                    var_url,
-                    data=var_payload,
-                    headers={
-                        "Authorization": f"Basic {auth_str}",
-                        "Content-Type": "application/json",
-                        "User-Agent": "OpenLabOps-Init"
-                    },
-                    method=method
-                )
-                with urllib.request.urlopen(vreq, timeout=5) as resp:
-                    if resp.status in (200, 201, 204):
-                        break
-            except urllib.error.HTTPError as he:
-                if he.code in (400, 404, 409) and method == "PUT":
-                    continue
-                break
-            except Exception:
-                break
-
-    return created_repos, (bot_token if bot_ok else None)
+    return res["created_repos"], res["bot_token"]
 
 
 def push_federation_baselines_to_gitea(cluster_config, org_name, repo_prefix):
-    """
-    透過本機 OpenSSH 環境將各聯邦組件之正式基線直接 Git Push 至 Gitea 組織倉庫。
-    達成：
-    1. Gitea 遠端倉庫即時具備完整代碼 (非空倉庫)。
-    2. 本機完全無需手動 git clone 5 大下游倉庫 [INV-03]。
-    3. 本機工作區保持 100% 乾淨，零多餘散落目錄。
-    """
-    import tempfile
-    gitea_url = cluster_config.get("gitea_url", "http://gitea.lab")
-    parsed_host = urllib.parse.urlparse(gitea_url).hostname or "gitea.lab"
-    gitea_host = cluster_config.get("gitea_host", parsed_host)
-    gitea_ssh_port = str(cluster_config.get("gitea_ssh_port", 22))
-
-    print(f"\n  • Pushing Initial Federation Baselines directly to Gitea ({org_name}/{repo_prefix}-*)...")
-
-    components = {
-        "operations": [
-            ("ansible", "ansible"),
-            ("tools", "tools"),
-            ("bin", "bin"),
-            ("engine", "engine"),
-            ("schema", "schema"),
-            ("conf", "conf"),
-            ("lang", "lang"),
-        ],
-        "workflows": [
-            ("workflows/.gitea", ".gitea"),
-        ],
-        "configs": [],
-        "secrets": []
-    }
-
-    for c_name, mappings in components.items():
-        remote_repo = f"{repo_prefix}-{c_name}"
-        if gitea_ssh_port != "22":
-            remote_url = f"ssh://git@{gitea_host}:{gitea_ssh_port}/{org_name}/{remote_repo}.git"
-        else:
-            remote_url = f"git@{gitea_host}:{org_name}/{remote_repo}.git"
-
-        parsed_u = urllib.parse.urlparse(gitea_url)
-        if cluster_config.get("gitea_user") and cluster_config.get("gitea_password"):
-            user = cluster_config["gitea_user"]
-            pw = cluster_config["gitea_password"]
-            auth_http_url = f"{parsed_u.scheme}://{user}:{pw}@{parsed_u.netloc}/{org_name}/{remote_repo}.git"
-        else:
-            auth_http_url = f"{gitea_url.rstrip('/')}/{org_name}/{remote_repo}.git"
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
-
-            for src_rel, dest_rel in mappings:
-                src_path = OPS_DIR / src_rel
-                dest_path = tmp_path / dest_rel
-                if src_path.exists():
-                    if src_path.is_dir():
-                        shutil.copytree(src_path, dest_path, dirs_exist_ok=True, ignore_dangling_symlinks=True)
-                    else:
-                        dest_path.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(src_path, dest_path)
-
-            # 確保 README.md 存在 (configs 與 secrets 初次建立時為乾淨空白倉庫)
-            readme = tmp_path / "README.md"
-            if not readme.exists():
-                readme.write_text(f"# {cluster_config.get('cluster_name', 'OpenLabOps')} Federation: {c_name.upper()}\n\nProduction federation component managed by OpenLabOps Master Operations Hub.\n", encoding="utf-8")
-
-            # Git commit and push
-            try:
-                subprocess.run(["git", "init", "-b", "main"], cwd=tmp_dir, capture_output=True, check=True)
-                admin_u = cluster_config.get("admin_user", "admin")
-                domain_h = cluster_config.get("domain", "local")
-                c_display = cluster_config.get('cluster_name', 'OpenLab')
-                subprocess.run(["git", "config", "user.name", f"{c_display} Master"], cwd=tmp_dir, capture_output=True, check=True)
-                subprocess.run(["git", "config", "user.email", f"{admin_u}@{domain_h}.local"], cwd=tmp_dir, capture_output=True, check=True)
-                subprocess.run(["git", "add", "."], cwd=tmp_dir, capture_output=True, check=True)
-                subprocess.run(["git", "commit", "-m", f"chore(federation): initialize {remote_repo} production baseline"], cwd=tmp_dir, capture_output=True, check=True)
-
-                p_res = subprocess.run(
-                    ["git", "push", remote_url, "main:main", "--force"],
-                    cwd=tmp_dir, capture_output=True, text=True, timeout=20
-                )
-                if p_res.returncode != 0:
-                    p_res = subprocess.run(
-                        ["git", "push", auth_http_url, "main:main", "--force"],
-                        cwd=tmp_dir, capture_output=True, text=True, timeout=20
-                    )
-                if p_res.returncode == 0:
-                    print(f"    {C_GREEN}[✓] Baseline Pushed -> {org_name}/{remote_repo} (main){C_RESET}")
-                else:
-                    print(f"    {C_YELLOW}[!] Push to {remote_repo} note: {p_res.stderr.strip()}{C_RESET}")
-            except Exception as e:
-                print(f"    {C_YELLOW}[!] Push to {remote_repo} failed: {e}{C_RESET}")
+    """委託 engine.ops.fed.push_federation_baselines_to_gitea。"""
+    return _fed_push_federation_baselines_to_gitea(
+        cluster_config, org_name, repo_prefix, ops_dir=OPS_DIR, emit=print,
+    )
 
 
 def push_fresh_configs_and_secrets_to_gitea(cluster_config, org_name, repo_prefix="openlab"):
-    """
-    Day-0 初次執行後，將本次探測產生的全新地面事實 (node-information) 與安全公鑰 (secrets) 推送到 Gitea。
-    初次跑完產生乾淨的 v1 版本，完全由 lab-init 運行產生，不依賴舊備份。
-    """
-    gitea_url = cluster_config.get("gitea_url", "http://gitea.lab:3000")
-    parsed_u = urllib.parse.urlparse(gitea_url)
-    gitea_host = parsed_u.hostname or "gitea.lab"
-    gitea_ssh_port = str(cluster_config.get("gitea_ssh_port", "22"))
-
-    cluster_name = cluster_config.get("cluster_name", "OpenLabOps")
-
-    compiled_tmp_obj = tempfile.TemporaryDirectory()
-    compiled_base = Path(compiled_tmp_obj.name)
-    wd = _get_work_dir()
-    manifest_cand = (wd / "conf" / f"{repo_prefix}.manifest.yml") if wd else (OPS_DIR / "conf" / f"{repo_prefix}.manifest.yml")
-    if not manifest_cand.exists():
-        manifest_cand = OPS_DIR / "conf" / f"{repo_prefix}.manifest.yml"
-    if not manifest_cand.exists():
-        manifest_cand = OPS_DIR / "conf" / "openlab.manifest.yml"
-    if manifest_cand.exists() and (OPS_DIR / "engine" / "compiler.py").exists():
-        subprocess.run(
-            [
-                sys.executable, str(OPS_DIR / "engine" / "compiler.py"),
-                "--manifest", str(manifest_cand),
-                "--apply", "--create-dest-dirs",
-                "--base-dir", str(compiled_base),
-                "--dest-prefix", f"{repo_prefix}-",
-            ],
-            cwd=str(OPS_DIR),
-            capture_output=True,
-            text=True,
-        )
-
-    repos_to_push = ["configs", "secrets"]
-    for c_name in repos_to_push:
-        remote_repo = f"{repo_prefix}-{c_name}"
-        if gitea_ssh_port != "22":
-            remote_url = f"ssh://git@{gitea_host}:{gitea_ssh_port}/{org_name}/{remote_repo}.git"
-        else:
-            remote_url = f"git@{gitea_host}:{org_name}/{remote_repo}.git"
-
-        if cluster_config.get("gitea_user") and cluster_config.get("gitea_password"):
-            user = cluster_config["gitea_user"]
-            pw = cluster_config["gitea_password"]
-            auth_http_url = f"{parsed_u.scheme}://{user}:{pw}@{parsed_u.netloc}/{org_name}/{remote_repo}.git"
-        else:
-            auth_http_url = f"{gitea_url.rstrip('/')}/{org_name}/{remote_repo}.git"
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
-
-            if c_name == "configs":
-                # 1. 寫入 README.md
-                readme = tmp_path / "README.md"
-                readme.write_text(
-                    f"# {cluster_name} Sensory Ground Truth & Configuration CMDB\n\n"
-                    f"Live audited node telemetry facts and declarative configuration baseline.\n"
-                    f"Generated on-the-fly by {cluster_name} Master Operations Engine.\n",
-                    encoding="utf-8"
-                )
-
-                # 2. 注入探測產生的全新 node-information
-                node_info_dir = tmp_path / "node-information"
-                node_info_dir.mkdir(parents=True, exist_ok=True)
-                nodes_dir = _get_nodes_dir()
-                if nodes_dir.exists():
-                    for nf in sorted(nodes_dir.glob("*.json")):
-                        if nf.name in ("current.json", "archive") or nf.name.startswith("."):
-                            continue
-                        hname = nf.stem[5:] if nf.stem.startswith("node_") else nf.stem
-                        shutil.copy2(nf, node_info_dir / f"node_{hname}.json")
-
-                # 3. 注入 conf 與 schema (若有 /tmp 工作區產出之站點 manifest，一併覆蓋注入)
-                conf_dest = tmp_path / "conf"
-                conf_dest.mkdir(parents=True, exist_ok=True)
-                if (OPS_DIR / "conf").exists():
-                    for f in (OPS_DIR / "conf").iterdir():
-                        if f.is_file() and f.suffix in (".yml", ".yaml", ".json"):
-                            shutil.copy2(f, conf_dest / f.name)
-                if wd and (wd / "conf").exists():
-                    for f in (wd / "conf").iterdir():
-                        if f.is_file() and f.suffix in (".yml", ".yaml", ".json"):
-                            shutil.copy2(f, conf_dest / f.name)
-
-                if (OPS_DIR / "schema").exists():
-                    shutil.copytree(OPS_DIR / "schema", tmp_path / "schema", dirs_exist_ok=True)
-
-                if (OPS_DIR / "AGENTS.md").exists():
-                    shutil.copy2(OPS_DIR / "AGENTS.md", tmp_path / "AGENTS.md")
-
-                compiled_cfg_dir = compiled_base / f"{repo_prefix}-configs"
-                if compiled_cfg_dir.exists():
-                    for sub in ("ssh-config", "conf"):
-                        if (compiled_cfg_dir / sub).exists():
-                            shutil.copytree(compiled_cfg_dir / sub, tmp_path / sub, dirs_exist_ok=True)
-
-                commit_msg = "feat(cmdb): push freshly discovered node telemetry facts (v1)"
-
-            elif c_name == "secrets":
-                # 1. 寫入 README.md
-                readme = tmp_path / "README.md"
-                readme.write_text(
-                    f"# {cluster_name} Secrets & SSH Key Store\n\n"
-                    f"Zero-Trust SSH managed keys (private keys *.key and public keys *.pub) and endpoint access configurations.\n"
-                    f"Centralized key vault for Ansible automation and cluster node management.\n",
-                    encoding="utf-8"
-                )
-
-                # 2. 收集受控管理角色金鑰對 (*.pub 公鑰與受控角色私鑰；個人端點私鑰嚴禁入庫)
-                ssh_key_dir = tmp_path / "ssh-key"
-                ssh_key_dir.mkdir(parents=True, exist_ok=True)
-                ssh_dir = Path.home() / ".ssh"
-                allowed_priv_keys = {
-                    f"{cluster_config.get('ansible_user', 'ansible')}.key",
-                    cluster_config.get("keys", {}).get("ansible", ""),
-                    cluster_config.get("keys", {}).get("user", ""),
-                    cluster_config.get("keys", {}).get("git", ""),
-                    "ansible.key", "id_user.key", "git.key", "ansible.key",
-                    "ansible.key", "id_user.key", "git.key",
-                }
-                if ssh_dir.exists():
-                    for kf in sorted(list(ssh_dir.glob("*.key")) + list(ssh_dir.glob("*.pub"))):
-                        if kf.suffix == ".key" and kf.name not in allowed_priv_keys:
-                            continue
-                        shutil.copy2(kf, ssh_key_dir / kf.name)
-
-                # 3. 收集端點與集群 SSH 連線設定 (ssh-config/config)
-                ssh_cfg_dir = tmp_path / "ssh-config"
-                ssh_cfg_dir.mkdir(parents=True, exist_ok=True)
-                candidate_configs = [
-                    compiled_base / f"{repo_prefix}-secrets" / "ssh-config" / "config",
-                    compiled_base / f"{repo_prefix}-configs" / "ssh-config" / "openlab" / "config",
-                    compiled_base / f"{repo_prefix}-configs" / "ssh-config" / "config",
-                    OPS_DIR.parent / f"{repo_prefix}-secrets" / "ssh-config" / "config",
-                    OPS_DIR.parent / f"{repo_prefix}-configs" / "ssh-config" / "openlab" / "config",
-                    OPS_DIR.parent / f"{repo_prefix}-configs" / "ssh-config" / "config",
-                ]
-                for cc in candidate_configs:
-                    if cc.exists():
-                        shutil.copy2(cc, ssh_cfg_dir / "config")
-                        break
-
-                # 4. 注入安全架構說明文件
-                if (OPS_DIR / "docs" / "security").exists():
-                    shutil.copytree(OPS_DIR / "docs" / "security", tmp_path / "docs" / "security", dirs_exist_ok=True)
-
-                commit_msg = "feat(secrets): push initial public keys and ssh config (v1)"
-
-            # Git commit and push
-            try:
-                subprocess.run(["git", "init", "-b", "main"], cwd=tmp_dir, capture_output=True, check=True)
-                admin_u = cluster_config.get("admin_user", "admin")
-                domain_h = cluster_config.get("domain", "local")
-                c_display = cluster_config.get('cluster_name', 'OpenLab')
-                subprocess.run(["git", "config", "user.name", f"{c_display} Master"], cwd=tmp_dir, capture_output=True, check=True)
-                subprocess.run(["git", "config", "user.email", f"{admin_u}@{domain_h}.local"], cwd=tmp_dir, capture_output=True, check=True)
-                subprocess.run(["git", "add", "."], cwd=tmp_dir, capture_output=True, check=True)
-                subprocess.run(["git", "commit", "-m", commit_msg], cwd=tmp_dir, capture_output=True, check=True)
-
-                p_res = subprocess.run(
-                    ["git", "push", remote_url, "main:main", "--force"],
-                    cwd=tmp_dir, capture_output=True, text=True, timeout=20
-                )
-                if p_res.returncode != 0:
-                    p_res = subprocess.run(
-                        ["git", "push", auth_http_url, "main:main", "--force"],
-                        cwd=tmp_dir, capture_output=True, text=True, timeout=20
-                    )
-                if p_res.returncode == 0:
-                    print(f"    {C_GREEN}[✓] Fresh State Pushed -> {org_name}/{remote_repo} (main){C_RESET}")
-                else:
-                    print(f"    {C_YELLOW}[!] Push to {remote_repo} note: {p_res.stderr.strip()}{C_RESET}")
-            except Exception as e:
-                print(f"    {C_YELLOW}[!] Push to {remote_repo} failed: {e}{C_RESET}")
+    """委託 engine.ops.fed.push_fresh_configs_and_secrets_to_gitea。"""
+    return _fed_push_fresh_configs_and_secrets_to_gitea(
+        cluster_config, org_name, repo_prefix=repo_prefix, ops_dir=OPS_DIR, emit=print,
+    )
 
 
 def deploy_ops_tools_and_configs(cluster_config, repo_prefix="openlab", target_hosts=None):
-    """
-    呼叫正式生產劇本 (deploy-ops-tools.yml) 部署維運工具鏈至目標節點。
-    完全遵循 [INV-09] 生產工具標準。
-    """
-    playbook = OPS_DIR / "ansible" / "playbooks" / "deploy-ops-tools.yml"
-    target = target_hosts or os.environ.get("LAB_TARGET_HOSTS", "localhost")
-    ansible_u = cluster_config.get("ansible_user", "lab")
-    ssh_home = Path(os.environ.get("LAB_SSH_HOME", str(Path.home() / ".ssh")))
-    priv_key = ssh_home / f"{ansible_u}.key"
-    target_loc = cluster_config.get("lang", "en_US" if "openlab" in OPS_DIR.name.lower() else "zh_TW")
-
-    if target in ("localhost", "127.0.0.1"):
-        cmd = [
-            "ansible-playbook",
-            "-i", "localhost,",
-            "-c", "local",
-            str(playbook),
-            "-e", f"repo_prefix={repo_prefix}",
-            "-e", f"ops_tools_install_dir=/usr/local/bin/{repo_prefix}",
-            "-e", "target_hosts=localhost",
-            "-e", f"target_locale={target_loc}"
-        ]
-    else:
-        inv_file = _get_inventory_dir() / "hosts.yml"
-        if not inv_file.exists():
-            inv_file = OPS_DIR / "ansible" / "inventory" / "hosts.yml"
-        if not inv_file.exists():
-            inv_file = OPS_DIR.parent / f"{repo_prefix}-ansible" / "inventory" / "hosts.yml"
-        cmd = [
-            "ansible-playbook",
-            "-i", str(inv_file) if inv_file.exists() else "localhost,",
-            str(playbook),
-            "-e", f"repo_prefix={repo_prefix}",
-            "-e", f"ops_tools_install_dir=/usr/local/bin/{repo_prefix}",
-            "-e", f"target_hosts={target}",
-            "-e", f"target_locale={target_loc}"
-        ]
-        if priv_key.exists():
-            cmd.extend(["-u", ansible_u, "--private-key", str(priv_key)])
-    res = subprocess.run(cmd, capture_output=True, text=True)
-
-    # 固化本機 tools.config.json 與全域環境變數語系設定 (寫入 /tmp 工作區，不污染 repo)
-    tools_cfg_file = _get_tools_config_path()
-    if tools_cfg_file.exists():
-        try:
-            cfg_data = json.loads(tools_cfg_file.read_text(encoding="utf-8"))
-            cfg_data["default_locale"] = target_loc
-            tools_cfg_file.write_text(json.dumps(cfg_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        except Exception:
-            pass
-
-    # 固化獨立 locale 狀態檔至 ~/.config/<prefix>/locale 與 /usr/local/etc/<prefix>/locale
-    for loc_p in [
-        Path.home() / ".config" / repo_prefix / "locale",
-        Path.home() / ".config" / "openlab" / "locale",
-        Path.home() / ".config" / "openlab" / "locale",
-        Path(f"/usr/local/etc/{repo_prefix}/locale"),
-    ]:
-        try:
-            loc_p.parent.mkdir(parents=True, exist_ok=True)
-            loc_p.write_text(f"{target_loc}\n", encoding="utf-8")
-        except Exception:
-            pass
-
-    # 固化環境變數至 ~/.bashrc 與 ~/.zshrc (支援複寫更新舊語系)
-    import re
-    for shrc_p in [Path.home() / ".bashrc", Path.home() / ".zshrc"]:
-        if shrc_p.exists():
-            try:
-                s_txt = shrc_p.read_text(encoding="utf-8")
-                if "export LAB_LANG=" in s_txt:
-                    s_txt = re.sub(r'export LAB_LANG="?[^"\n]+"?', f'export LAB_LANG="{target_loc}"', s_txt)
-                else:
-                    s_txt += f'\nexport LAB_LANG="{target_loc}"\n'
-                if "export LAB_LANG=" in s_txt:
-                    s_txt = re.sub(r'export LAB_LANG="?[^"\n]+"?', f'export LAB_LANG="{target_loc}"', s_txt)
-                else:
-                    s_txt += f'export LAB_LANG="{target_loc}"\n'
-                shrc_p.write_text(s_txt, encoding="utf-8")
-            except Exception:
-                pass
-
-    # 嘗試固化至 /etc/environment
-    try:
-        env_f = Path("/etc/environment")
-        if env_f.exists() and os.access(str(env_f), os.W_OK):
-            e_txt = env_f.read_text(encoding="utf-8")
-            if "LAB_LANG=" in e_txt:
-                e_txt = re.sub(r'LAB_LANG="?[^"\n]+"?', f'LAB_LANG="{target_loc}"', e_txt)
-            else:
-                e_txt += f'\nLAB_LANG="{target_loc}"\n'
-            if "LAB_LANG=" in e_txt:
-                e_txt = re.sub(r'LAB_LANG="?[^"\n]+"?', f'LAB_LANG="{target_loc}"', e_txt)
-            else:
-                e_txt += f'LAB_LANG="{target_loc}"\n'
-            env_f.write_text(e_txt, encoding="utf-8")
-    except Exception:
-        pass
-
-    # 即時同步當前進程環境
-    os.environ["LAB_LANG"] = target_loc
-    os.environ["LAB_LANG"] = target_loc
-
-    return res.returncode == 0, res.stdout or res.stderr
+    """委派至 engine.ops.deploy.deploy_ops_tools_and_configs (L1)。"""
+    return _ops_deploy_ops_tools_and_configs(
+        cluster_config,
+        repo_prefix=repo_prefix,
+        target_hosts=target_hosts,
+        ops_dir=OPS_DIR,
+        inventory_dir=_get_inventory_dir(),
+        tools_config_path=_get_tools_config_path(),
+    )
 
 
 def provision_github_secret_to_gitea(gitea_url, gitea_user, gitea_password, org_or_user, token):
-    """透過 Gitea REST API 將 GH_TOKEN 登記為組織或個人 Action Secret"""
-    auth_str = base64.b64encode(f"{gitea_user}:{gitea_password}".encode("utf-8")).decode("ascii")
-    payload = json.dumps({"data": token}).encode("utf-8")
-    endpoints = [
-        f"{gitea_url.rstrip('/')}/api/v1/orgs/{org_or_user}/actions/secrets/GH_TOKEN",
-        f"{gitea_url.rstrip('/')}/api/v1/user/actions/secrets/GH_TOKEN"
-    ]
-    for ep in endpoints:
-        req = urllib.request.Request(
-            ep,
-            data=payload,
-            headers={
-                "Authorization": f"Basic {auth_str}",
-                "Content-Type": "application/json",
-                "User-Agent": "OpenLabOps-Init"
-            },
-            method="PUT"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                if resp.status in (200, 201, 204):
-                    return True, ep
-        except Exception:
-            continue
-    return False, "Failed to connect to Gitea Actions Secrets API"
-
-
-def detect_local_network_context():
-    """純標準庫自動探測本機預設網段與 Gateway IP"""
-    default_subnet = "192.168.1.0/24"
-    default_gw = "192.168.1.1"
-    try:
-        res = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, timeout=2)
-        if res.returncode == 0 and res.stdout.strip():
-            parts = res.stdout.strip().split()
-            if "via" in parts:
-                gw_idx = parts.index("via") + 1
-                if gw_idx < len(parts):
-                    default_gw = parts[gw_idx]
-            if "dev" in parts:
-                dev_idx = parts.index("dev") + 1
-                if dev_idx < len(parts):
-                    dev_name = parts[dev_idx]
-                    addr_res = subprocess.run(["ip", "-o", "-f", "inet", "addr", "show", dev_name], capture_output=True, text=True, timeout=2)
-                    if addr_res.returncode == 0 and addr_res.stdout.strip():
-                        for token in addr_res.stdout.split():
-                            if "/" in token and not token.startswith("brd"):
-                                ip_part, mask_part = token.split("/", 1)
-                                octets = ip_part.split(".")
-                                if len(octets) == 4 and mask_part == "24":
-                                    default_subnet = f"{octets[0]}.{octets[1]}.{octets[2]}.0/24"
-                                elif len(octets) == 4:
-                                    default_subnet = token
-                                break
-    except Exception:
-        pass
-    return default_subnet, default_gw
+    """委託 engine.ops.init.provision_github_secret_to_gitea。"""
+    return _ops_provision_github_secret_to_gitea(gitea_url, gitea_user, gitea_password, org_or_user, token, ops_dir=OPS_DIR)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1537,185 +638,64 @@ def setup_base_parameters(manifest_meta=None, non_interactive=False, cli_lang=No
     return config
 
 
+def _emit_deploy_event(level: str, msg: str) -> None:
+    if level == "ok":
+        print(f"  {C_GREEN}[✓] {msg}{C_RESET}")
+    elif level == "warn":
+        print(f"  {C_YELLOW}[!] {msg}{C_RESET}")
+    elif level == "err":
+        print(f"  {C_RED}[✗] {msg}{C_RESET}")
+    else:
+        print(f"  • {msg}")
+
+
 def export_site_manifest(cluster_config, output_path=None):
-    """
-    Archinstall-Style Persistent Declaration Export [INV-03].
-    Serializes interactive session parameters into a declarative site YAML manifest.
-    """
-    repo_prefix = cluster_config.get("repo_prefix", "openlab")
-    wd = _get_work_dir()
-    if output_path:
-        out_file = Path(output_path)
-    elif wd:
-        out_file = wd / "conf" / f"{repo_prefix}.manifest.yml"
-    else:
-        out_file = OPS_DIR / "conf" / f"{repo_prefix}.manifest.yml"
-
-    cur_lang = cluster_config.get("lang", "en_US" if "openlab" in OPS_DIR.name.lower() else "zh_TW")
-    cur_loc = cluster_config.get("locale", f"{cur_lang}.UTF-8")
-    c_name = cluster_config.get("cluster_name", "OpenLabOps")
-    domain = cluster_config.get("domain", "lab")
-    admin_u = cluster_config.get("admin_user", "labadmin")
-    ansible_u = cluster_config.get("ansible_user", "lab")
-
-    g_url = cluster_config.get("gitea_url", "http://gitea.lab")
-    g_org = cluster_config.get("org", c_name)
-
-    g_host = "gitea.lab"
-    g_port = 80
-    if "://" in g_url:
-        u_body = g_url.split("://", 1)[1].rstrip("/")
-        if ":" in u_body:
-            g_host, p_str = u_body.split(":", 1)
-            try:
-                g_port = int(p_str)
-            except ValueError:
-                g_port = 80
-        else:
-            g_host = u_body
-            g_port = 443 if g_url.startswith("https") else 80
-
-    tz = "UTC"
-
-    is_openlab = (
-        "openlab" in repo_prefix.lower()
-        or "openlab" in c_name.lower()
-        or ansible_u == "ansible"
-        or "openlab" in OPS_DIR.name.lower()
+    """委派至 engine.ops.deploy.export_site_manifest (L1)。"""
+    return _ops_export_site_manifest(
+        cluster_config,
+        output_path=output_path,
+        ops_dir=OPS_DIR,
+        work_dir=_get_work_dir(),
+        callback=_emit_deploy_event,
     )
-    if is_openlab:
-        ans_key = f"{ansible_u}.key"
-        usr_key = "id_user.key"
-        git_key = "git.key"
-        gitea_ip = g_host if g_host.replace(".", "").isdigit() else "192.168.1.90"
-    else:
-        ans_key = "ansible.key"
-        usr_key = "id_user.key"
-        git_key = "git.key"
-        gitea_ip = g_host if g_host.replace(".", "").isdigit() else "192.168.1.90"
-
-    yaml_lines = [
-        "# ==============================================================================",
-        f"# {c_name} Site Configuration Manifest (conf/{repo_prefix}.manifest.yml)",
-        "# USER-EDITABLE CLUSTER TOPOLOGY & SITE DECLARATION (Archinstall-Style Export)",
-        "# Framework schema & repository definitions are governed by conf/core.manifest.yml.",
-        "# ==============================================================================",
-        "",
-        "# 1. 叢集身份與環境宣告",
-        "cluster:",
-        f'  name: "{c_name}"',
-        f'  domain: "{domain}"',
-        f'  admin_user: "{admin_u}"',
-        f'  ansible_user: "{ansible_u}"',
-        f'  timezone: "{tz}"',
-        f'  locale: "{cur_loc}"',
-        f'  lang: "{cur_lang}"',
-        "",
-        "# 2. 本地 Gitea 與平臺實例定義",
-        "git_platform:",
-        f'  host: "{g_host}"',
-        f'  ip: "{gitea_ip}"',
-        "  ssh_port: 22",
-        f"  http_port: {g_port}",
-        f'  org: "{g_org}"',
-        f'  repo_prefix: "{repo_prefix}"',
-        "",
-        "# 3. 三大核心語意金鑰實體宣告 (Canonical Keys Mapping)",
-        "keys:",
-        f'  ansible: "{ans_key}"                       # Ansible 自動化連線私鑰',
-        f'  user: "{usr_key}"                     # 管理者通用私鑰',
-        f'  git: "{git_key}"                  # 版本控制平台 Gitea/Git 存取私鑰',
-        "",
-        "# 4. 服務與擴充元件設定",
-        "services:",
-        f'  docker_host: "{cluster_config.get("docker_host", "localhost")}"',
-        f'  gitea_auto_provision: {str(cluster_config.get("gitea_auto_provision", False)).lower()}',
-        f'  with_gitea_runner: {str(cluster_config.get("with_gitea_runner", False)).lower()}',
-        f'  with_agy_remote: {str(cluster_config.get("with_agy_remote", False)).lower()}',
-        "",
-        "extensions:",
-        "  github:",
-        f'    enabled: {str(cluster_config.get("github_enabled", False)).lower()}',
-        f'    owner: "{cluster_config.get("github_owner", "")}"',
-        ""
-    ]
-
-    try:
-        out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text("\n".join(yaml_lines) + "\n", encoding="utf-8")
-        print(f"  {C_GREEN}[✓] Site Manifest exported to: {out_file} (Archinstall-Style Persistent Declaration){C_RESET}")
-        return out_file
-    except Exception as e:
-        print(f"  {C_YELLOW}[!] Could not export site manifest: {e}{C_RESET}")
-        return None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 2. Environment Preflight Verification & Resource Assembly
 # ──────────────────────────────────────────────────────────────────────────────
 def run_environment_preflight(cluster_config):
-    """
-    確認環境整理檢查：集合並校驗散落的基礎環境與外部組件
-    - 檢查 OpenSSH Client (ssh, ssh-keygen)
-    - 檢查 Docker Host 連通性與權限 (本地或遠端 SSH)
-    - 檢查 Gitea 服務連通性 (現成實例驗證或自舉準備)
-    - 檢查 GitHub 平台連線與憑證有效性
-    """
-    print(f"  • [1/4] Checking Local Toolchain (OpenSSH & Git)...")
-    has_ssh = shutil.which("ssh") is not None
-    has_keygen = shutil.which("ssh-keygen") is not None
-    if has_ssh and has_keygen:
+    """委託 L1 engine.ops.init.run_environment_preflight_checks，並負責終端狀態呈現。"""
+    res = _ops_run_environment_preflight_checks(cluster_config, ops_dir=OPS_DIR)
+    print("  • [1/4] Checking Local Toolchain (OpenSSH & Git)...")
+    if res["openssh_ok"]:
         print(f"    {C_GREEN}[✓] OpenSSH toolchain available.{C_RESET}")
     else:
         print(f"    {C_RED}[✗] OpenSSH client or ssh-keygen missing.{C_RESET}")
 
-    d_host = cluster_config.get("docker_host", "localhost")
-    needs_docker = (
-        cluster_config.get("gitea_auto_provision")
-        or cluster_config.get("with_gitea_runner")
-        or cluster_config.get("with_agy_remote")
-    )
-    print(f"  • [2/4] Checking Docker Host Reachability ({d_host})...")
-    if not needs_docker:
+    print(f"  • [2/4] Checking Docker Host Reachability ({res['docker_host']})...")
+    if not res["docker_needed"]:
         print(f"    {C_DIM}[•] Skipped Docker host check (No container services requested).{C_RESET}")
-    elif d_host in ("localhost", "127.0.0.1"):
-        has_docker_cli = shutil.which("docker") is not None
-        has_docker = False
-        if has_docker_cli:
-            try:
-                has_docker = subprocess.run(["docker", "info"], capture_output=True).returncode == 0
-            except Exception:
-                has_docker = False
-        if has_docker:
+    elif res["docker_host"] in ("localhost", "127.0.0.1"):
+        if res["docker_ok"]:
             print(f"    {C_GREEN}[✓] Local Docker daemon reachable.{C_RESET}")
         else:
             print(f"    {C_YELLOW}[!] Local Docker daemon not reachable or docker CLI not found.{C_RESET}")
+    elif res["docker_ok"]:
+        print(f"    {C_GREEN}[✓] Remote Docker host ({res['docker_host']}) accessible via SSH.{C_RESET}")
     else:
-        d_user = cluster_config.get("docker_user", "root")
-        d_port = str(cluster_config.get("docker_port", 22))
-        res = subprocess.run(["ssh", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=3",
-                             "-p", d_port, f"{d_user}@{d_host}", "docker info || sudo docker info"],
-                             capture_output=True, text=True)
-        if res.returncode == 0:
-            print(f"    {C_GREEN}[✓] Remote Docker host ({d_host}) accessible via SSH.{C_RESET}")
-        else:
-            print(f"    {C_YELLOW}[!] Remote Docker host ({d_host}) SSH check returned code {res.returncode}.{C_RESET}")
+        print(f"    {C_YELLOW}[!] Remote Docker host ({res['docker_host']}) SSH check returned code {res['docker_rc']}.{C_RESET}")
 
-    print(f"  • [3/4] Checking Gitea Platform Setup...")
-    if cluster_config.get("gitea_auto_provision"):
+    print("  • [3/4] Checking Gitea Platform Setup...")
+    if res["gitea_mode"] == "provision":
         print(f"    {C_CYAN}[•] Gitea marked for automatic container provisioning.{C_RESET}")
+    elif res["gitea_ok"]:
+        print(f"    {C_GREEN}[✓] Existing Gitea reachable at {res['gitea_url']}.{C_RESET}")
     else:
-        g_url = cluster_config.get("gitea_url", "http://gitea.lab:3000")
-        try:
-            req = urllib.request.Request(f"{g_url.rstrip('/')}/api/v1/version", headers={"User-Agent": "lab-init"})
-            with urllib.request.urlopen(req, timeout=3) as resp:
-                print(f"    {C_GREEN}[✓] Existing Gitea reachable at {g_url}.{C_RESET}")
-        except Exception:
-            print(f"    {C_YELLOW}[!] Existing Gitea not reachable yet ({g_url}). Proceeding with onboarding.{C_RESET}")
+        print(f"    {C_YELLOW}[!] Existing Gitea not reachable yet ({res['gitea_url']}). Proceeding with onboarding.{C_RESET}")
 
-    print(f"  • [4/4] Checking External Platforms...")
-    if cluster_config.get("github_enabled"):
-        print(f"    {C_GREEN}[✓] GitHub federation enabled (Owner: {cluster_config.get('github_owner')}).{C_RESET}")
+    print("  • [4/4] Checking External Platforms...")
+    if res["github_enabled"]:
+        print(f"    {C_GREEN}[✓] GitHub federation enabled (Owner: {res['github_owner']}).{C_RESET}")
     else:
         print(f"    {C_DIM}[•] GitHub federation disabled (Pure Air-Gapped Mode).{C_RESET}")
 
@@ -1726,23 +706,9 @@ def run_environment_preflight(cluster_config):
 # 3. Ephemeral Bootstrap Key Generation
 # ──────────────────────────────────────────────────────────────────────────────
 def generate_ephemeral_key():
-    """於臨時隔離目錄生成無密碼 Ed25519 金鑰對，遵守 INV-02 規範"""
-    import atexit
-    temp_dir = Path("/tmp/lab_bootstrap_keys")
-    temp_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
-    atexit.register(lambda: shutil.rmtree("/tmp/lab_bootstrap_keys", ignore_errors=True))
-    temp_key = temp_dir / "id_ed25519"
-    temp_pub = temp_dir / "id_ed25519.pub"
-
-    if not temp_key.exists():
-        subprocess.run([
-            "ssh-keygen", "-t", "ed25519", "-N", "",
-            "-f", str(temp_key),
-            "-C", "ephemeral-bootstrap@openlab"
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    
-    pub_text = temp_pub.read_text(encoding="utf-8").strip()
-    print(f"  [✓] Ephemeral Bootstrap Key Pair created at: {C_YELLOW}{temp_dir}{C_RESET}")
+    """委託 L1 engine.ops.init.generate_ephemeral_key_pair 產生臨時 Ed25519 引導金鑰。"""
+    temp_key, pub_text = _ops_generate_ephemeral_key_pair()
+    print(f"  [✓] Ephemeral Bootstrap Key Pair created at: {C_YELLOW}{temp_key.parent}{C_RESET}")
     print(f"  [✓] Fingerprint: {pub_text[:30]}...{pub_text[-15:]}")
     return temp_key, pub_text
 
@@ -1773,22 +739,22 @@ def run_node_ingestion(targets, ephemeral_pubkey, legacy_key_path=None, non_inte
         return None
 
     results = []
-    for t in list(targets):
-        t_ip = t.get("ip")
-        t_name = t.get("name", t_ip)
-        t_scen = t.get("scenario", "password_only")
-        t_cat = t.get("node_category") or t.get("inv_group_role") or None
-        t_target = t.get("target_user")
+    for tgt in list(targets):
+        t_ip = tgt.get("ip")
+        t_name = tgt.get("name", t_ip)
+        t_scen = tgt.get("scenario", "password_only")
+        t_cat = tgt.get("node_category") or tgt.get("inv_group_role") or None
+        t_target = tgt.get("target_user")
         if not t_target:
             t_target = "root" if t_cat in ("appliance", "hypervisor", "storage") else "lab"
 
         while True:
-            t_user = t.get("initial_user") or t.get("user") or "labadmin"
-            t_port = int(t.get("ssh_port") or t.get("port") or 22)
-            t_pass = t.get("initial_password")
+            t_user = tgt.get("initial_user") or tgt.get("user") or "labadmin"
+            t_port = int(tgt.get("ssh_port") or tgt.get("port") or 22)
+            t_pass = tgt.get("initial_password")
             if t_scen == "password_only" and not t_pass:
                 t_pass = "labtest123"
-            t_key = t.get("key_file") or legacy_key_path
+            t_key = tgt.get("key_file") or legacy_key_path
 
             if dialog:
                 node_res = [False, None]
@@ -1836,7 +802,7 @@ def run_node_ingestion(targets, ephemeral_pubkey, legacy_key_path=None, non_inte
 
             if ok:
                 if isinstance(facts_or_err, dict):
-                    t.update(facts_or_err)
+                    tgt.update(facts_or_err)
                 results.append((t_name, t_ip, True, facts_or_err))
                 break
             else:
@@ -1848,7 +814,7 @@ def run_node_ingestion(targets, ephemeral_pubkey, legacy_key_path=None, non_inte
                 # 彈出統一救援對話框
                 action = prompt_node_rescue_dialog(t, err_msg, dialog=dialog, non_interactive=non_interactive)
                 if action == "retry":
-                    t_scen = t.get("scenario", "key_auth")
+                    t_scen = tgt.get("scenario", "key_auth")
                     continue
                 else:
                     print(f"  {C_YELLOW}[!] 略過節點: {t_name} ({t_ip}) (維運者選擇放棄){C_RESET}")
@@ -1890,332 +856,31 @@ def run_subnet_discovery_and_classification():
 # 5. Official Key Generation & Rotation Handover (Action / Playbook driven)
 # ──────────────────────────────────────────────────────────────────────────────
 def run_key_rotation_handover(targets, ephemeral_key_path, ephemeral_pubkey, allowed_from_subnets, ansible_user="lab", callback=None):
-    """
-    金鑰輪換交接階段 (正式 Action 產生金鑰與注入定義好的 from IP)：
-    1. 產生正式生產金鑰 (~/.ssh/ansible.key)
-    2. 使用臨時引導金鑰登入，追加正式公鑰並塞入定義好的 from IP (from="{allowed_from_subnets}")
-    3. 使用新私鑰驗證 SSH 連線
-    4. 自受控端 authorized_keys 中徹底抹除臨時引導公鑰 (remove_old_key)
-    5. 本地銷毀臨時私鑰
-    """
-    def _log(msg):
-        if callback:
-            try:
-                callback(msg)
-            except Exception:
-                pass
-        else:
-            print(msg)
-
-    _log(f"\n{C_CYAN}  • Generating Permanent Production SSH Key Pair for '{ansible_user}'...{C_RESET}")
-    ssh_home = Path(os.environ.get("LAB_SSH_HOME", str(Path.home() / ".ssh")))
-    ssh_home.mkdir(mode=0o700, exist_ok=True)
-    perm_key = ssh_home / f"{ansible_user}.key"
-    perm_pub = ssh_home / f"{ansible_user}.pub"
-
-    keygen_pub = Path(str(perm_key) + ".pub")
-    if not perm_key.exists():
-        subprocess.run([
-            "ssh-keygen", "-t", "ed25519", "-N", "",
-            "-f", str(perm_key),
-            "-C", f"{ansible_user}@openlab-master"
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        perm_key.chmod(0o600)
-    else:
-        _log(f"  [•] Existing Permanent Key preserved: {C_GREEN}{perm_key}{C_RESET}")
-
-    # 一律優先由私鑰反推真實公鑰，避免殘留的不一致 *.key.pub 導致 OpenSSH identity_sign 失敗
-    derived_res = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", str(perm_key)], capture_output=True, text=True)
-    if derived_res.returncode == 0 and derived_res.stdout.strip():
-        derived_pub = derived_res.stdout.strip()
-        derived_body = " ".join(derived_pub.split()[:2])
-        if keygen_pub.exists():
-            existing_pub = keygen_pub.read_text(encoding="utf-8").strip()
-            existing_body = " ".join(existing_pub.split()[:2])
-            if existing_body == derived_body:
-                perm_pub_text = existing_pub
-            else:
-                _log(f"  {C_YELLOW}[!] Detected mismatched {keygen_pub.name}; regenerating from {perm_key.name}...{C_RESET}")
-                perm_pub_text = f"{derived_pub} {ansible_user}@openlab-master"
-                keygen_pub.write_text(perm_pub_text + "\n", encoding="utf-8")
-        else:
-            perm_pub_text = f"{derived_pub} {ansible_user}@openlab-master"
-        perm_pub.write_text(perm_pub_text + "\n", encoding="utf-8")
-    elif keygen_pub.exists():
-        perm_pub_text = keygen_pub.read_text(encoding="utf-8").strip()
-        perm_pub.write_text(perm_pub_text + "\n", encoding="utf-8")
-    elif perm_pub.exists():
-        perm_pub_text = perm_pub.read_text(encoding="utf-8").strip()
-    else:
-        raise RuntimeError(f"Failed to derive or read public key for {perm_key}: {derived_res.stderr.strip()}")
-
-    _log(f"  [✓] Permanent Key Generated: {C_GREEN}{perm_key}{C_RESET}")
-    _log(f"  • Injecting Defined from IP Restriction: {C_YELLOW}from=\"{allowed_from_subnets}\"{C_RESET}")
-
-    # 1. 優先透過官方 Ansible 劇本 (rotate-ansible-keys.yml) 執行正式三階段輪換
-    ansible_bin = shutil.which("ansible-playbook")
-    playbook_file = OPS_DIR / "ansible" / "playbooks" / "rotate-ansible-keys.yml"
-    inventory_file = _get_inventory_dir() / "hosts.yml"
-    if not inventory_file.exists():
-        inventory_file = OPS_DIR / "ansible" / "inventory" / "hosts.yml"
-
-    playbook_servers_rotated = False
-    if ansible_bin and playbook_file.exists() and inventory_file.exists():
-        _log(f"  • Invoking Official Ansible Playbook: {playbook_file.name} (Three-Stage Protocol)...")
-        rot_cmd = [
-            ansible_bin,
-            "-i", str(inventory_file),
-            str(playbook_file),
-            "-e", f"bootstrap_key={ephemeral_key_path}",
-            "-e", f"target_hosts=servers",
-            "-e", f"ansible_user={ansible_user}",
-            "-e", f"custom_pub_key_path={perm_pub}",
-            "-e", f"new_pub_key_path={perm_pub}",
-            "-e", f"new_priv_key_path={perm_key}",
-            "-e", f"old_pub_key={ephemeral_pubkey}",
-            "-e", f"ansible_key_options=from=\"{allowed_from_subnets}\""
-        ]
-        res = subprocess.run(rot_cmd, capture_output=True, text=True)
-        if res.returncode == 0:
-            _log(f"  {C_GREEN}[✓] Fleet Servers key rotation succeeded via rotate-ansible-keys.yml!{C_RESET}")
-            playbook_servers_rotated = True
-        else:
-            _log(f"  {C_YELLOW}[!] Note: Ansible playbook rotation output:\n{res.stdout.strip()[-300:] if res.stdout else ''}{C_RESET}")
-
-    def _run_ssh_with_backoff(cmd_list, stdin_data=None, retries=2):
-        """遇到 SSH 交握限流或瞬斷時進行短暫退避重試，避免觸發 MaxStartups / 防火牆限流"""
-        transient_markers = (
-            "kex_exchange_identification",
-            "Connection reset by peer",
-            "Connection closed by",
-            "Connection timed out",
-        )
-        last_res = None
-        for attempt in range(retries + 1):
-            last_res = subprocess.run(
-                cmd_list,
-                input=stdin_data,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            if last_res.returncode == 0:
-                return last_res
-            err_txt = last_res.stderr or ""
-            if attempt < retries and any(m in err_txt for m in transient_markers):
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            return last_res
-        return last_res
-
-    all_rotated = True
-    for t in targets:
-        t_ip = t.get("ip")
-        t_name = t.get("name", t_ip)
-        is_appliance = t.get("node_category") in ("appliance", "hypervisor", "storage") or t.get("inv_group_role") == "appliances" or t.get("appliance_type") in ("storage", "kvm")
-        t_target_user = t.get("target_user")
-        if not t_target_user:
-            t_target_user = "root" if is_appliance else ansible_user
-        t_port = int(t.get("ssh_port") or t.get("port") or 22)
-
-        # 若已由 Ansible Playbook 成功輪換非家電伺服器，直接進入連線驗證
-        if playbook_servers_rotated and not is_appliance and t_target_user == ansible_user:
-            _log(f"  • Verifying Handover on [{t_name}] ({t_ip}) with Permanent Key...")
-        else:
-            _log(f"  • Rotating SSH Key on [{t_name}] ({t_ip})...")
-
-            # 準備注入指令：加入新公鑰 (含 from IP)，並移除舊臨時公鑰
-            new_entry = f'from="{allowed_from_subnets}" {perm_pub_text}'
-            q_user = shlex.quote(str(t_target_user))
-            q_new_entry = shlex.quote(new_entry)
-            q_eph_pub = shlex.quote(str(ephemeral_pubkey))
-            rotate_script = f"""
-set -e
-/sbin/mount -u -w /cf 2>/dev/null || true
-TARGET_USER={q_user}
-USER_HOME=""
-if command -v getent >/dev/null 2>&1; then
-    USER_HOME=$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6 || true)
-fi
-if [ -z "$USER_HOME" ] && [ -f /etc/passwd ]; then
-    USER_HOME=$(grep -E "^${{TARGET_USER}}:" /etc/passwd 2>/dev/null | cut -d: -f6 || true)
-fi
-if [ -z "$USER_HOME" ] || [ ! -d "$USER_HOME" ]; then
-    if [ "$TARGET_USER" = "root" ]; then
-        USER_HOME="/root"
-    else
-        USER_HOME="/home/$TARGET_USER"
-    fi
-fi
-AUTH_FILE="$USER_HOME/.ssh/authorized_keys"
-[ -f /cf/conf/authorized_keys ] && AUTH_FILE="/cf/conf/authorized_keys"
-[ -f /etc/ssh/keys-root/authorized_keys ] && AUTH_FILE="/etc/ssh/keys-root/authorized_keys"
-mkdir -p "$USER_HOME/.ssh" 2>/dev/null || true
-chmod 0700 "$USER_HOME/.ssh" 2>/dev/null || true
-
-# Stage 1: Add permanent public key with defined from IP
-printf '%s\\n' {q_new_entry} >> "$AUTH_FILE"
-
-# Stage 2: Remove old ephemeral bootstrap key
-grep -vF -- {q_eph_pub} "$AUTH_FILE" > "$AUTH_FILE.tmp" || true
-if [ -s "$AUTH_FILE.tmp" ]; then
-    mv -f "$AUTH_FILE.tmp" "$AUTH_FILE"
-else
-    rm -f "$AUTH_FILE.tmp"
-fi
-chmod 0600 "$AUTH_FILE"
-[ -f /cf/conf/authorized_keys ] && cp -f /cf/conf/authorized_keys /root/.ssh/authorized_keys 2>/dev/null || true
-/sbin/mount -u -r /cf 2>/dev/null || true
-[ -x /sbin/auto-backup.sh ] && /sbin/auto-backup.sh >/dev/null 2>&1 || true
-"""
-            # 決定登入執行的候選私鑰 (優先使用 Step 4 剛注入的臨時引導金鑰，再試正式金鑰與節點指定私鑰)
-            candidate_keys = []
-            if ephemeral_key_path and ephemeral_key_path.exists():
-                candidate_keys.append(ephemeral_key_path)
-            if perm_key and perm_key.exists() and perm_key not in candidate_keys:
-                candidate_keys.append(perm_key)
-            if t.get("key_file"):
-                kf = Path(os.path.expanduser(t["key_file"]))
-                if kf.exists() and kf not in candidate_keys:
-                    candidate_keys.append(kf)
-
-            res = None
-            if candidate_keys:
-                # 單一 SSH 連線帶入多組 -i 金鑰，大幅降低對目標主機 Port 22 的握手頻率
-                cmd = [
-                    "ssh",
-                    "-o", "BatchMode=yes",
-                    "-o", "StrictHostKeyChecking=accept-new",
-                    "-o", "UserKnownHostsFile=/dev/null",
-                    "-o", "IdentitiesOnly=yes",
-                    "-o", "ConnectTimeout=5",
-                    "-p", str(t_port),
-                ]
-                for cand_k in candidate_keys:
-                    cmd.extend(["-i", str(cand_k)])
-                cmd.extend([f"{t_target_user}@{t_ip}", "sh"])
-                res = _run_ssh_with_backoff(cmd, stdin_data=rotate_script)
-
-            # 若候選金鑰皆遭拒絕 (Permission denied)，改用 PTY 密碼/指定金鑰備援執行
-            if res is None or (res.returncode != 0 and "Permission denied" in (res.stderr or "")):
-                # 若無免密金鑰可用，嘗試使用 PTY 模擬執行 (避免終端密碼提示破壞 Curses)
-                from engine.onboard import execute_pty_ssh
-                u = t.get("initial_user") or t.get("user") or t_target_user
-                p = t.get("initial_password")
-                k = t.get("key_file")
-                if p or k:
-                    inner_cmd = (
-                        f"TARGET_USER={q_user}; "
-                        f"USER_HOME=$(getent passwd \"$TARGET_USER\" 2>/dev/null | cut -d: -f6 || echo \"/home/$TARGET_USER\"); "
-                        f"[ -z \"$USER_HOME\" ] && USER_HOME=\"/home/$TARGET_USER\"; "
-                        f"mkdir -p \"$USER_HOME/.ssh\" && chmod 0700 \"$USER_HOME/.ssh\" && "
-                        f"printf '%s\\n' {q_new_entry} >> \"$USER_HOME/.ssh/authorized_keys\" && "
-                        f"chmod 0600 \"$USER_HOME/.ssh/authorized_keys\""
-                    )
-                    code, out = execute_pty_ssh(
-                        host=t_ip,
-                        user=u,
-                        port=t_port,
-                        password=p,
-                        key_file=k,
-                        command=f"sudo sh -c {shlex.quote(inner_cmd)}",
-                        timeout=15
-                    )
-                    res = subprocess.CompletedProcess(args=[], returncode=code, stderr=out if code != 0 else "")
-
-            if res is None or res.returncode != 0:
-                err_msg = res.stderr.strip() if res and res.stderr else "Unknown SSH error"
-                _log(f"  {C_RED}[✗] Failed to rotate key on {t_name} ({t_ip}): {err_msg}{C_RESET}")
-                all_rotated = False
-                continue
-
-        # Stage 3: 使用正式新私鑰驗證連線 (嚴格 BatchMode 零卡死，含限流退避重試)
-        verify_cmd = [
-            "ssh",
-            "-o", "BatchMode=yes",
-            "-o", "StrictHostKeyChecking=accept-new",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "IdentitiesOnly=yes",
-            "-o", "ConnectTimeout=5",
-            "-p", str(t_port),
-            "-i", str(perm_key),
-            f"{t_target_user}@{t_ip}",
-            "echo 'OK'"
-        ]
-        v_res = _run_ssh_with_backoff(verify_cmd)
-        if v_res.returncode == 0:
-            _log(f"  {C_GREEN}[✓] Handover Verified on {t_name} ({t_ip}) with Permanent Key & Defined from IP!{C_RESET}")
-        else:
-            _log(f"  {C_RED}[✗] Verification failed on {t_name} ({t_ip}) with Permanent Key!{C_RESET}")
-            all_rotated = False
-
-    # 銷毀本地臨時金鑰與隔離目錄 (Zero Residual [INV-11])
-    shutil.rmtree("/tmp/lab_bootstrap_keys", ignore_errors=True)
-    _log(f"  [✓] Ephemeral Bootstrap Keys purged from /tmp/ (Zero Residual).")
-
-    return all_rotated
+    """委派至 engine.ops.rotate.run_key_rotation_handover (L1)。"""
+    return _ops_run_key_rotation_handover(
+        targets,
+        ephemeral_key_path,
+        ephemeral_pubkey,
+        allowed_from_subnets,
+        ansible_user=ansible_user,
+        callback=callback or print,
+        ops_dir=OPS_DIR,
+        inventory_dir=_get_inventory_dir(),
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # 6. Optional Components: Gitea Runner & AGY-Remote (Dockerfile-Driven)
 # ──────────────────────────────────────────────────────────────────────────────
 def deploy_compose_service(service_name, service_dir, cluster_config, env_vars=None):
-    """
-    支援 Local 或 Remote Docker Host 部署容器服務：
-    - 若 docker_host == 'localhost' 或 '127.0.0.1'：本機執行 docker compose up -d
-    - 若 docker_host 為遠端主機：透過 SSH 遠端建立目錄、寫入 compose 檔案並以 docker compose 啟動
-    """
-    d_host = cluster_config.get("docker_host", "localhost")
-    d_user = cluster_config.get("docker_user", cluster_config.get("admin_user", "root"))
-    d_port = str(cluster_config.get("docker_port", 22))
-
-    compose_file = service_dir / "docker-compose.yml"
-    if not compose_file.exists():
-        print(f"  {C_RED}[✗] docker-compose.yml not found at {compose_file}{C_RESET}")
-        return False
-
-    compose_content = compose_file.read_text(encoding="utf-8")
-
-    if d_host in ("localhost", "127.0.0.1"):
-        print(f"  • Deploying {service_name} on local Docker host...")
-        env = os.environ.copy()
-        if env_vars:
-            env.update(env_vars)
-        subprocess.run(["docker", "compose", "-f", str(compose_file), "up", "-d"], env=env, check=False)
-        print(f"  {C_GREEN}[✓] {service_name} started on local Docker host.{C_RESET}")
-        return True
-
-    # Remote Docker Host 部署
-    print(f"  • Deploying {service_name} to remote Docker host: {d_user}@{d_host}:{d_port}...")
-    if not re.match(r"^[a-zA-Z0-9._-]+$", str(service_name)):
-        print(f"  {C_RED}[✗] Invalid service name: {service_name}{C_RESET}")
-        return False
-    remote_dir = f"/opt/{service_name}"
-    q_remote_dir = shlex.quote(remote_dir)
-    ssh_opts = ["ssh", "-o", "StrictHostKeyChecking=accept-new", "-p", d_port, f"{d_user}@{d_host}"]
-
-    # 1. 確保遠端目標目錄存在
-    subprocess.run(ssh_opts + [f"mkdir -p {q_remote_dir}"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    # 2. 串流上傳 docker-compose.yml
-    p = subprocess.Popen(ssh_opts + [f"cat > {q_remote_dir}/docker-compose.yml"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    p.communicate(input=compose_content.encode("utf-8"))
-
-    # 3. 串流上傳 .env 環境變數
-    if env_vars:
-        env_lines = "\n".join([f"{k}={v}" for k, v in env_vars.items()]) + "\n"
-        p = subprocess.Popen(ssh_opts + [f"cat > {q_remote_dir}/.env"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        p.communicate(input=env_lines.encode("utf-8"))
-
-    # 4. 遠端執行 docker compose up -d (支援直接執行或 sudo 提權)
-    remote_cmd = f"cd {q_remote_dir} && (docker compose up -d || sudo docker compose up -d)"
-    res = subprocess.run(ssh_opts + [remote_cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if res.returncode == 0:
-        print(f"  {C_GREEN}[✓] {service_name} successfully deployed and running on remote Docker host ({d_host})!{C_RESET}")
-        return True
-    else:
-        print(f"  {C_YELLOW}[!] Note: Remote docker compose output: {res.stderr.strip() or res.stdout.strip()}{C_RESET}")
-        return False
+    """委派至 engine.ops.deploy.deploy_compose_service (L1)。"""
+    return _ops_deploy_compose_service(
+        service_name,
+        service_dir,
+        cluster_config,
+        env_vars=env_vars,
+        callback=_emit_deploy_event,
+    )
 
 
 def setup_optional_gitea_runner(cluster_config, non_interactive=False):
@@ -2240,26 +905,9 @@ def setup_optional_gitea_runner(cluster_config, non_interactive=False):
         token = interactive_prompt("Enter Gitea Runner Registration Token (leave blank to auto-fetch or skip)", default="")
 
     if not token:
-        # 嘗試透過 Admin API 自動取得 Runner 註冊 Token
-        try:
-            g_url = cluster_config.get("gitea_url", "http://gitea.lab:3000").rstrip("/")
-            u = cluster_config.get("gitea_user", "labadmin")
-            p = cluster_config.get("gitea_password", "labtest123")
-            auth_str = base64.b64encode(f"{u}:{p}".encode("utf-8")).decode("ascii")
-            for ep in [f"{g_url}/api/v1/admin/runners/registration-token", f"{g_url}/api/v1/orgs/{cluster_config.get('org', 'OpenLabOps')}/runners/registration-token"]:
-                t_req = urllib.request.Request(ep, headers={"Authorization": f"Basic {auth_str}", "User-Agent": "OpenLabOps-Init"})
-                try:
-                    with urllib.request.urlopen(t_req, timeout=4) as t_resp:
-                        if t_resp.status in (200, 201):
-                            t_data = json.loads(t_resp.read().decode("utf-8"))
-                            token = t_data.get("token", "")
-                            if token:
-                                print(f"  {C_GREEN}[✓] Automatically retrieved Runner Registration Token from Gitea API.{C_RESET}")
-                                break
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        token = _fed_fetch_gitea_runner_token(cluster_config, ops_dir=OPS_DIR)
+        if token:
+            print(f"  {C_GREEN}[✓] Automatically retrieved Runner Registration Token from Gitea API.{C_RESET}")
 
     if token:
         env_vars = {

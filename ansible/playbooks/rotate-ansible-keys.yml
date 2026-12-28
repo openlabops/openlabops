@@ -95,8 +95,8 @@
       ansible.builtin.set_fact:
         resolved_secrets_dir: "{{ (secrets_stats.results | selectattr('stat.exists') | map(attribute='item') | first) | default('.') }}"
 
-    - name: 取得機密庫 (openlab-secrets) 最新 Git Commit SHA
-      ansible.builtin.command: git rev-parse HEAD
+    - name: 取得機密庫 (openlab-secrets) ssh-key 最新 Git Commit SHA
+      ansible.builtin.shell: git log -1 --format=%H -- ssh-key | grep -E '^[0-9a-f]{40}$' || git rev-parse HEAD
       args:
         chdir: "{{ resolved_secrets_dir }}"
       delegate_to: localhost
@@ -110,7 +110,6 @@
         path: /etc/openlab
         state: directory
         owner: root
-        group: root
         mode: '0755'
       become: true
       ignore_errors: true
@@ -120,7 +119,6 @@
         content: "{{ current_git_sha.stdout | default('HEAD') }}\n"
         dest: /etc/openlab/last_synced_commit
         owner: root
-        group: root
         mode: '0644'
       become: true
       ignore_errors: true
@@ -130,7 +128,6 @@
         path: /run/openlab
         state: directory
         owner: root
-        group: root
         mode: '0755'
       become: true
       ignore_errors: true
@@ -140,7 +137,6 @@
         content: "synced_ok\n"
         dest: /run/openlab/synced_ok
         owner: root
-        group: root
         mode: '0644'
       become: true
       ignore_errors: true

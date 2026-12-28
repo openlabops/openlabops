@@ -34,32 +34,18 @@ for _k in _keys:
 DEFAULT_MANAGED_KEYS = list(dict.fromkeys(DEFAULT_MANAGED_KEYS))
 
 
-def _validate_key_name(key_name: str) -> str:
-    if not key_name or "/" in key_name or "\\" in key_name or ".." in key_name or key_name.startswith("-"):
-        raise ValueError(f"Unsafe key name: {key_name!r}")
-    return key_name
+from core.validators_core import validate_key_name as _validate_key_name
 
 
 def fetch_remote_key_content(key_name: str) -> str:
     """從 Gitea REST API 或本機 secrets 倉庫獲取指定金鑰內容"""
     key_name = _validate_key_name(key_name)
-    token = load_gitea_token()
-    headers = {}
-    if token:
-        headers["Authorization"] = f"token {token}"
+    from core.gitea_api import fetch_repo_raw
 
     sec_repo = get_repo_name("secrets")
-    api_url = f"{GITEA_URL}/api/v1/repos/{REPO_OWNER}/{sec_repo}/raw/ssh-key/{key_name}"
-
-    try:
-        req = urllib.request.Request(api_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            if resp.status == 200:
-                content = resp.read().decode("utf-8")
-                if content:
-                    return content
-    except Exception:
-        pass
+    content = fetch_repo_raw(sec_repo, f"ssh-key/{key_name}", owner=REPO_OWNER, timeout=5)
+    if content:
+        return content
 
     # Fallback to local secrets repo if available
     if LOCAL_SECRETS_DIR:
@@ -116,7 +102,6 @@ def sync_ssh_keys(keys=None, check_only: bool = False, force: bool = False) -> b
 
         if existing_content.strip() == remote_content.strip():
             # Check permissions
-            current_perm = oct(os.stat(target_path).st_mode & 0o777)
             if (os.stat(target_path).st_mode & 0o777) != expected_perm:
                 os.chmod(target_path, expected_perm)
                 ui_info(f"[{key_name}] 內容一致，更新權限為 {oct(expected_perm)}。")

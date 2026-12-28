@@ -62,31 +62,25 @@ def fetch_remote_ssh_config(profile: str = "openlab") -> str:
     cfg_repo = get_repo_name("configs")
     sec_repo = get_repo_name("secrets")
 
+    from core.gitea_api import fetch_repo_raw
+
     if profile == "endpoint":
-        candidates = [
-            f"{GITEA_URL}/api/v1/repos/{REPO_OWNER}/{cfg_repo}/raw/ssh-config/endpoint/config",
-        ]
+        candidates = [(cfg_repo, "ssh-config/endpoint/config")]
         local_fallbacks = LOCAL_ENDPOINT_CONFIGS
     else:
         candidates = [
-            f"{GITEA_URL}/api/v1/repos/{REPO_OWNER}/{cfg_repo}/raw/ssh-config/openlab/config",
-            f"{GITEA_URL}/api/v1/repos/{REPO_OWNER}/{cfg_repo}/raw/ssh-config/config",
-            f"{GITEA_URL}/api/v1/repos/{REPO_OWNER}/{sec_repo}/raw/ssh-config/config",
-            f"{GITEA_URL}/api/v1/repos/{REPO_OWNER}/{cfg_repo}/raw/ssh-config/client/config",
+            (cfg_repo, "ssh-config/openlab/config"),
+            (cfg_repo, "ssh-config/config"),
+            (sec_repo, "ssh-config/config"),
+            (cfg_repo, "ssh-config/client/config"),
         ]
         local_fallbacks = LOCAL_OPENLAB_CONFIGS
 
-    for url in candidates:
-        try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                if resp.status == 200:
-                    content = resp.read().decode("utf-8")
-                    if content and "Host" in content:
-                        ui_info(f"成功從 Gitea API 取得 SSH Config ({profile}: {url.split('/')[-3]})")
-                        return content
-        except Exception:
-            continue
+    for repo_name, file_path in candidates:
+        content = fetch_repo_raw(repo_name, file_path, owner=REPO_OWNER, timeout=5)
+        if content and "Host" in content:
+            ui_info(f"成功從 Gitea API 取得 SSH Config ({profile}: {repo_name})")
+            return content
 
     # 若 Gitea 連線失敗，檢查本機是否存在 repo 檔案 (開發環境 / 控制節點本地倉 fallback)
     dynamic_fallbacks = list(local_fallbacks)

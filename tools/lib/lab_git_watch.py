@@ -124,7 +124,8 @@ def discover_git_repos(explicit_paths: list = None) -> list:
                 continue
             seen.add(resolved)
             found.append({"name": name, "path": resolved, "mode": mode})
-        except Exception:
+        except OSError as e:
+            sys.stderr.write(f"Warning: Failed to inspect git repo candidate {path_obj}: {e}\n")
             continue
     return found
 

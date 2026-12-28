@@ -188,7 +188,6 @@ class CursesTUI:
 
         # 4. Draw Right Pane (Actions & Details)
         right_start_x = left_w + 2
-        right_w = max_x - left_w - 4
 
         curr_cat = self.categories[self.selected_cat] if self.categories else None
         if curr_cat:
@@ -268,7 +267,7 @@ class CursesTUI:
             self.draw(stdscr)
             try:
                 ch = stdscr.getch()
-            except Exception:
+            except curses.error:
                 continue
 
             if ch == -1:

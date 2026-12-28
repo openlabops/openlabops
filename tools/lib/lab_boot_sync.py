@@ -93,16 +93,44 @@ def get_remote_head_commit(gitea_url: str = "", org: str = "", repo_prefix: str 
         repo_name = f"{prefix}-{repo_suffix}"
         for branch in ["main", "master"]:
             api_url = f"{url}/api/v1/repos/{owner}/{repo_name}/branches/{branch}"
-            req = urllib.request.Request(api_url, headers=headers)
             try:
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
+                from core.gitea_api import gitea_http_request
+                status, body = gitea_http_request(api_url, headers=headers, timeout=5)
+                if status == 200:
+                    data = json.loads(body.decode("utf-8"))
                     sha = data.get("commit", {}).get("id", "").strip()
                     if sha:
                         return sha
-            except Exception:
+            except (urllib.error.URLError, OSError, json.JSONDecodeError):
                 continue
     return ""
+
+
+def get_remote_ssh_keys_commit(gitea_url: str = "", org: str = "", repo_prefix: str = "") -> str:
+    """查詢 {repo_prefix}-secrets 中 ssh-key/ 目錄之最新 Commit SHA（避免 Token 變動誤觸 ssh_drift）。"""
+    url = (gitea_url or get_gitea_url()).rstrip("/")
+    owner = org or get_repo_owner()
+    prefix = repo_prefix or get_cluster_prefix() or "openlab"
+    token = load_gitea_token()
+    headers = {"User-Agent": f"{prefix}-boot-sync"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+
+    repo_name = f"{prefix}-secrets"
+    for branch in ["main", "master"]:
+        api_url = f"{url}/api/v1/repos/{owner}/{repo_name}/commits?sha={branch}&path=ssh-key&limit=1"
+        try:
+            from core.gitea_api import gitea_http_request
+            status, body = gitea_http_request(api_url, headers=headers, timeout=5)
+            if status == 200:
+                items = json.loads(body.decode("utf-8"))
+                if isinstance(items, list) and items:
+                    sha = str(items[0].get("sha", "")).strip()
+                    if sha:
+                        return sha
+        except (urllib.error.URLError, OSError, json.JSONDecodeError):
+            continue
+    return get_remote_head_commit(gitea_url=gitea_url, org=org, repo_prefix=repo_prefix)
 
 
 def release_lockout(commit_sha: str) -> None:
@@ -219,10 +247,17 @@ def dispatch_key_sync_action(target_host: str, commit_sha: str, gitea_url: str =
             method="POST"
         )
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status in (200, 204):
-                    return True
-        except Exception:
+            from core.gitea_api import gitea_http_request
+            status, _ = gitea_http_request(
+                req.full_url,
+                method="POST",
+                headers=dict(req.header_items()),
+                data=data_bytes,
+                timeout=10,
+            )
+            if status in (200, 204):
+                return True
+        except (urllib.error.URLError, OSError):
             continue
     return False
 

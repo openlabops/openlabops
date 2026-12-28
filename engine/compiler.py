@@ -43,10 +43,23 @@ def parse_simple_yaml(filepath):
     return parse_yaml_file(filepath)
 
 
-def regex_replace(s, pattern, replacement):
-    if s is None:
-        return ""
-    return re.sub(pattern, replacement, str(s))
+_REPO_ROOT_STR = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT_STR not in sys.path:
+    sys.path.insert(0, _REPO_ROOT_STR)
+
+from engine.core.compiler_core import (
+    OPENLAB_ALLOWED_DOCS,
+    _TOKEN_RE,
+    _eval_condition,
+    _lookup_path,
+    _split_top_level_pipes,
+    _stdlib_eval_expr,
+    _stdlib_render_j2,
+    docs_rename,
+    is_openlab_doc_allowed,
+    regex_replace,
+    tools_lib_rename,
+)
 
 
 def extract_inventory_metadata(context, ops_dir: Path):
@@ -88,244 +101,6 @@ def extract_inventory_metadata(context, ops_dir: Path):
         filtered_groups = ["servers"]
 
     return filtered_groups, sorted(list(nodes))
-
-
-def _lookup_path(path_str: str, ctx: dict):
-    """在上下文中查找點號路徑或字串字面量，支援 + 字串串接與 .items()"""
-    path_str = path_str.strip()
-    if "+" in path_str and not (path_str.startswith('"') or path_str.startswith("'")):
-        segs = [s.strip() for s in path_str.split("+")]
-        return "".join(str(_lookup_path(s, ctx) or "") for s in segs)
-    if (path_str.startswith('"') and path_str.endswith('"')) or (path_str.startswith("'") and path_str.endswith("'")):
-        return path_str[1:-1]
-    if path_str.endswith(".items()"):
-        obj = _lookup_path(path_str[:-8], ctx)
-        return list(obj.items()) if isinstance(obj, dict) else []
-    cur = ctx
-    for seg in path_str.split("."):
-        if isinstance(cur, dict) and seg in cur:
-            cur = cur[seg]
-        else:
-            return None
-    return cur
-
-
-def _split_top_level_pipes(expr: str):
-    parts = []
-    cur = []
-    depth = 0
-    in_quote = None
-    for ch in expr:
-        if in_quote:
-            cur.append(ch)
-            if ch == in_quote:
-                in_quote = None
-        else:
-            if ch in ('"', "'"):
-                in_quote = ch
-                cur.append(ch)
-            elif ch == "(":
-                depth += 1
-                cur.append(ch)
-            elif ch == ")":
-                depth = max(0, depth - 1)
-                cur.append(ch)
-            elif ch == "|" and depth == 0:
-                parts.append("".join(cur).strip())
-                cur = []
-            else:
-                cur.append(ch)
-    if cur:
-        parts.append("".join(cur).strip())
-    return parts
-
-
-def _stdlib_eval_expr(expr: str, ctx: dict):
-    """純標準庫評估模板表達式 (支援行內 if/else 三元運算、點號屬性存取、default、lower、capitalize、upper、regex_replace)"""
-    expr = expr.strip()
-    m_ternary = re.match(r"^(.*?)\s+if\s+(.*?)\s+else\s+(.*)$", expr)
-    if m_ternary:
-        true_expr, cond_expr, false_expr = m_ternary.group(1).strip(), m_ternary.group(2).strip(), m_ternary.group(3).strip()
-        if _eval_condition(cond_expr, ctx):
-            return _stdlib_eval_expr(true_expr, ctx)
-        return _stdlib_eval_expr(false_expr, ctx)
-
-    if expr.startswith("(") and expr.endswith(")"):
-        expr = expr[1:-1].strip()
-
-    parts = _split_top_level_pipes(expr)
-    val = _lookup_path(parts[0], ctx)
-    for flt in parts[1:]:
-        if flt == "lower" and val is not None:
-            val = str(val).lower()
-        elif flt == "capitalize" and val is not None:
-            val = str(val).capitalize()
-        elif flt == "upper" and val is not None:
-            val = str(val).upper()
-        elif flt.startswith("default(") and flt.endswith(")"):
-            if val is None or val == "":
-                def_arg = flt[8:-1].strip()
-                val = _stdlib_eval_expr(def_arg, ctx) if "|" in def_arg else _lookup_path(def_arg, ctx)
-        elif flt.startswith("regex_replace(") and flt.endswith(")"):
-            inner = flt[14:-1]
-            args = [a.strip().strip('"\'') for a in inner.split(",", 1)]
-            if len(args) == 2 and val is not None:
-                pattern = args[0].replace("\\\\", "\\")
-                val = regex_replace(val, pattern, args[1])
-    return "" if val is None else str(val)
-
-
-def _eval_condition(cond_str: str, ctx: dict) -> bool:
-    """純標準庫評估 {% if ... %} 條件表達式 (支援 and, or, not, bool 字面量, is defined, is mapping, is iterable, ==, !=)"""
-    cond_str = cond_str.strip()
-    if cond_str in ("true", "True"):
-        return True
-    if cond_str in ("false", "False"):
-        return False
-    if " or " in cond_str:
-        return any(_eval_condition(part, ctx) for part in cond_str.split(" or "))
-    if " and " in cond_str:
-        return all(_eval_condition(part, ctx) for part in cond_str.split(" and "))
-    if cond_str.startswith("not "):
-        return not _eval_condition(cond_str[4:], ctx)
-    if cond_str.endswith(" is not defined"):
-        var_path = cond_str[:-15].strip()
-        return _lookup_path(var_path, ctx) is None
-    if cond_str.endswith(" is defined"):
-        var_path = cond_str[:-11].strip()
-        return _lookup_path(var_path, ctx) is not None
-    if cond_str.endswith(" is not mapping"):
-        var_path = cond_str[:-15].strip()
-        return not isinstance(_lookup_path(var_path, ctx), dict)
-    if cond_str.endswith(" is mapping"):
-        var_path = cond_str[:-11].strip()
-        return isinstance(_lookup_path(var_path, ctx), dict)
-    if cond_str.endswith(" is iterable"):
-        var_path = cond_str[:-12].strip()
-        val = _lookup_path(var_path, ctx)
-        return isinstance(val, (list, tuple, dict, set))
-    if "==" in cond_str:
-        lhs, rhs = cond_str.split("==", 1)
-        lval = _lookup_path(lhs, ctx)
-        rval = _lookup_path(rhs, ctx)
-        if lval is None or rval is None:
-            return False
-        return str(lval) == str(rval)
-    if "!=" in cond_str:
-        lhs, rhs = cond_str.split("!=", 1)
-        lval = _lookup_path(lhs, ctx)
-        rval = _lookup_path(rhs, ctx)
-        if lval is None and rval is None:
-            return False
-        if lval is None or rval is None:
-            return True
-        return str(lval) != str(rval)
-    val = _lookup_path(cond_str, ctx)
-    return bool(val)
-
-
-_TOKEN_RE = re.compile(r"(\{%-?\s*.*?\s*-?%\}|\{\{\s*.*?\s*\}\})", re.DOTALL)
-
-
-def _stdlib_render_j2(template_str: str, ctx: dict) -> str:
-    """100% Python 標準庫實現之輕量級模板渲染器 (支援 raw, if/elif/else/endif, for/endfor, {{ }}) [INV-01]"""
-    raw_blocks = []
-
-    def _save_raw(m):
-        raw_blocks.append(m.group(1))
-        return f"__RAW_BLOCK_{len(raw_blocks) - 1}__"
-
-    s = re.sub(r"\{%-?\s*raw\s*-?%\}(.*?)\{%-?\s*endraw\s*-?%\}", _save_raw, template_str, flags=re.DOTALL)
-    tokens = _TOKEN_RE.split(s)
-
-    # Normalize whitespace control tags ({%- and -%})
-    for i, tok in enumerate(tokens):
-        if tok.startswith("{%-") and i > 0:
-            tokens[i - 1] = re.sub(r"[ \t]*\r?\n[ \t]*$", "", tokens[i - 1])
-        if tok.endswith("-%}") and i + 1 < len(tokens):
-            tokens[i + 1] = re.sub(r"^[ \t]*\r?\n", "", tokens[i + 1])
-
-    def _render_range(start: int, end: int, local_ctx: dict) -> str:
-        out = []
-        idx = start
-        while idx < end:
-            tok = tokens[idx]
-            if tok.startswith("{{") and tok.endswith("}}"):
-                expr = tok[2:-2].strip()
-                out.append(_stdlib_eval_expr(expr, local_ctx))
-                idx += 1
-            elif tok.startswith("{%") and tok.endswith("%}"):
-                tag = tok[2:-2].strip().lstrip("-").rstrip("-").strip()
-                if tag.startswith("for ") and " in " in tag:
-                    # Find matching endfor
-                    depth = 1
-                    end_idx = idx + 1
-                    while end_idx < end and depth > 0:
-                        t_inner = tokens[end_idx]
-                        if t_inner.startswith("{%"):
-                            inner_tag = t_inner[2:-2].strip().lstrip("-").rstrip("-").strip()
-                            if inner_tag.startswith("for "):
-                                depth += 1
-                            elif inner_tag == "endfor":
-                                depth -= 1
-                        end_idx += 1
-                    body_end = end_idx - 1
-                    spec = tag[4:].strip()
-                    var_part, iter_part = [x.strip() for x in spec.split(" in ", 1)]
-                    iterable = _lookup_path(iter_part, local_ctx) or []
-                    var_names = [v.strip() for v in var_part.split(",")]
-                    for item in iterable:
-                        loop_ctx = dict(local_ctx)
-                        if len(var_names) == 2 and isinstance(item, (tuple, list)) and len(item) == 2:
-                            loop_ctx[var_names[0]] = item[0]
-                            loop_ctx[var_names[1]] = item[1]
-                        else:
-                            loop_ctx[var_names[0]] = item
-                        out.append(_render_range(idx + 1, body_end, loop_ctx))
-                    idx = end_idx
-                elif tag.startswith("if "):
-                    # Collect branches (if / elif / else) until matching endif
-                    depth = 1
-                    scan = idx + 1
-                    branches = []
-                    cur_cond = tag[3:].strip()
-                    cur_start = idx + 1
-                    while scan < end and depth > 0:
-                        t_inner = tokens[scan]
-                        if t_inner.startswith("{%"):
-                            inner_tag = t_inner[2:-2].strip().lstrip("-").rstrip("-").strip()
-                            if inner_tag.startswith("if "):
-                                depth += 1
-                            elif inner_tag == "endif":
-                                depth -= 1
-                                if depth == 0:
-                                    branches.append((cur_cond, cur_start, scan))
-                                    break
-                            elif depth == 1 and inner_tag.startswith("elif "):
-                                branches.append((cur_cond, cur_start, scan))
-                                cur_cond = inner_tag[5:].strip()
-                                cur_start = scan + 1
-                            elif depth == 1 and inner_tag == "else":
-                                branches.append((cur_cond, cur_start, scan))
-                                cur_cond = "true"
-                                cur_start = scan + 1
-                        scan += 1
-                    for b_cond, b_start, b_end in branches:
-                        if _eval_condition(b_cond, local_ctx):
-                            out.append(_render_range(b_start, b_end, local_ctx))
-                            break
-                    idx = scan + 1
-                else:
-                    idx += 1
-            else:
-                out.append(tok)
-                idx += 1
-        return "".join(out)
-
-    rendered = _render_range(0, len(tokens), ctx)
-    for r_idx, r_val in enumerate(raw_blocks):
-        rendered = rendered.replace(f"__RAW_BLOCK_{r_idx}__", r_val)
-    return rendered
 
 
 def render_template(template_path, context):
@@ -421,125 +196,31 @@ def sync_directory_tree(
     allowlist_fn=None,
     preserve_prefixes=None,
 ):
-    """遞迴同步目錄樹，支援比對、相對路徑排除、檔名改寫、過時檔案清理與文字脫敏轉換"""
-    if exclude_names is None:
-        exclude_names = set()
-    if preserve_prefixes is None:
-        preserve_prefixes = set()
-    default_ignores = {"__pycache__", ".git", ".DS_Store"}
+    """委派至 L1 engine.ops.sync.sync_directory_tree，本層僅負責 ANSI 日誌渲染。"""
+    from engine.ops.sync import sync_directory_tree as _ops_sync_directory_tree
 
-    total_synced = 0
-    expected_dst_files = set()
-    if not src.exists():
-        return total_synced
+    def _emit(kind: str, rel: str) -> None:
+        if kind == "copied":
+            print(f"      \033[32m[COPIED]\033[0m {rel}")
+        elif kind == "diff":
+            print(f"      \033[33m[DIFF/NEW]\033[0m {rel}")
+        elif kind == "removed_excluded":
+            print(f"      \033[31m[REMOVED EXCLUDED/NON-WHITELIST]\033[0m {rel}")
+        elif kind == "removed_stale":
+            print(f"      \033[31m[REMOVED STALE]\033[0m {rel}")
 
-    def is_excluded(rel_str: str, base_name: str) -> bool:
-        if base_name in default_ignores or base_name in exclude_names:
-            return True
-        if rel_str in exclude_names:
-            return True
-        for ex in exclude_names:
-            if ex.endswith("/") and rel_str.startswith(ex):
-                return True
-            if "/" in ex and (rel_str == ex or rel_str.startswith(ex + "/")):
-                return True
-        return False
-
-    for root, dirs, files in os.walk(src):
-        rel_root = Path(root).relative_to(src)
-        dirs[:] = [
-            d for d in dirs
-            if not is_excluded(str((rel_root / d).as_posix()) if rel_root != Path(".") else d, d)
-        ]
-
-        for f in files:
-            rel_file = rel_root / f if rel_root != Path(".") else Path(f)
-            rel_file_str = str(rel_file.as_posix())
-            if is_excluded(rel_file_str, f):
-                continue
-            if allowlist_fn and not allowlist_fn(rel_file_str):
-                continue
-            if any(f.endswith(ext) for ext in [".pyc", ".pyo", ".tmp"]):
-                continue
-
-            src_file = Path(root) / f
-            dest_name = f
-            if rename_fn:
-                dest_name = rename_fn(rel_file_str, f)
-                if dest_name is None:
-                    continue
-
-            target_file_rel = rel_root / dest_name if rel_root != Path(".") else Path(dest_name)
-            expected_dst_files.add(str(target_file_rel.as_posix()))
-            dst_file = dst / target_file_rel
-
-            new_bytes = None
-            if transform_text_fn:
-                ext = src_file.suffix.lower()
-                binary_exts = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".tar", ".gz", ".pyc", ".bin"}
-                if ext not in binary_exts:
-                    try:
-                        text = src_file.read_text(encoding="utf-8")
-                        transformed = transform_text_fn(text, str(target_file_rel.as_posix()))
-                        new_bytes = transformed.encode("utf-8")
-                    except UnicodeDecodeError:
-                        new_bytes = src_file.read_bytes()
-                else:
-                    new_bytes = src_file.read_bytes()
-            else:
-                new_bytes = src_file.read_bytes()
-
-            is_diff = True
-            if dst_file.exists():
-                try:
-                    if dst_file.read_bytes() == new_bytes:
-                        is_diff = False
-                except Exception:
-                    is_diff = True
-
-            if is_diff:
-                total_synced += 1
-                if apply:
-                    dst_file.parent.mkdir(parents=True, exist_ok=True)
-                    dst_file.write_bytes(new_bytes)
-                    try:
-                        if os.access(src_file, os.X_OK):
-                            dst_file.chmod(src_file.stat().st_mode)
-                    except Exception:
-                        pass
-                    print(f"      \033[32m[COPIED]\033[0m {target_file_rel}")
-                else:
-                    print(f"      \033[33m[DIFF/NEW]\033[0m {target_file_rel}")
-
-    if apply and delete_stale and dst.exists():
-        def _is_preserved(rel_f: str) -> bool:
-            for pref in preserve_prefixes:
-                if pref.endswith("/") and rel_f.startswith(pref):
-                    return True
-                if rel_f == pref or rel_f.startswith(pref + "/"):
-                    return True
-            return False
-
-        for root, dirs, files in os.walk(dst, topdown=False):
-            rel_path = Path(root).relative_to(dst)
-            for f in files:
-                rel_f_str = str((rel_path / f).as_posix()) if rel_path != Path(".") else f
-                if _is_preserved(rel_f_str):
-                    continue
-                if (allowlist_fn and not allowlist_fn(rel_f_str)) or is_excluded(rel_f_str, f) or any(f.endswith(ext) for ext in [".pyc", ".pyo"]):
-                    (Path(root) / f).unlink(missing_ok=True)
-                    print(f"      \033[31m[REMOVED EXCLUDED/NON-WHITELIST]\033[0m {rel_f_str}")
-                    continue
-                if rel_f_str not in expected_dst_files:
-                    (Path(root) / f).unlink(missing_ok=True)
-                    print(f"      \033[31m[REMOVED STALE]\033[0m {rel_f_str}")
-            if Path(root) != dst and not os.listdir(root):
-                try:
-                    os.rmdir(root)
-                except Exception:
-                    pass
-
-    return total_synced
+    return _ops_sync_directory_tree(
+        src=src,
+        dst=dst,
+        apply=apply,
+        exclude_names=exclude_names,
+        delete_stale=delete_stale,
+        transform_text_fn=transform_text_fn,
+        rename_fn=rename_fn,
+        allowlist_fn=allowlist_fn,
+        preserve_prefixes=preserve_prefixes,
+        on_event=_emit,
+    )
 
 
 def execute_full_federation_sync(args, context, base_dir: Path, dest_prefix: str, site_name: str):
@@ -651,184 +332,55 @@ def execute_full_federation_sync(args, context, base_dir: Path, dest_prefix: str
 
 def compare_federation_trees(base_dir: Path, prefix1: str, prefix2: str):
     """
-    全量比對兩大聯邦倉庫群 (如 openlab-* vs homelab-*) 之結構與實質差異
+    全量比對兩大聯邦倉庫群 (如 openlab-* vs homelab-*) 之結構與實質差異。
+    核心計算委派至 L1 engine.ops.sync.compute_federation_diff，本函式僅負責終端渲染。
     """
+    from engine.ops.sync import compute_federation_diff
+
+    report = compute_federation_diff(base_dir, prefix1, prefix2)
     print("\n" + "=" * 68)
     print(f"  Federation Comparison Matrix: {prefix1}* vs {prefix2}*")
     print(f"  Base Directory: {base_dir}")
     print("=" * 68)
 
-    repo_archetypes = ["operations", "configs", "secrets"]
-    # If legacy split directories exist, also compare them
-    for legacy_arch in ["ansible", "tools", "workflows"]:
-        if (base_dir / f"{prefix1}{legacy_arch}").exists() or (base_dir / f"{prefix2}{legacy_arch}").exists():
-            if legacy_arch not in repo_archetypes:
-                repo_archetypes.append(legacy_arch)
-    total_identical = 0
-    total_diff = 0
-    total_new = 0
-    total_missing = 0
-
-    for arch in repo_archetypes:
-        dir1 = base_dir / f"{prefix1}{arch}"
-        dir2 = base_dir / f"{prefix2}{arch}"
-
-        print(f"\n[*] Comparing Component: {arch.upper()} ({dir1.name} <-> {dir2.name})")
-        if not dir1.exists() or not dir2.exists():
-            print(f"    [!] Directory existence check: {dir1.name}={dir1.exists()} vs {dir2.name}={dir2.exists()}")
+    for comp in report["components"]:
+        print(f"\n[*] Comparing Component: {comp['archetype'].upper()} ({comp['dir1']} <-> {comp['dir2']})")
+        if not comp["dir1_exists"] or not comp["dir2_exists"]:
+            print(f"    [!] Directory existence check: {comp['dir1']}={comp['dir1_exists']} vs {comp['dir2']}={comp['dir2_exists']}")
             continue
+        for rel in comp["new_in_first"]:
+            print(f"    \033[36m[NEW in {prefix1}]\033[0m {rel}")
+        for rel in comp["only_in_second"]:
+            print(f"    \033[33m[ONLY in {prefix2}]\033[0m {rel}")
+        for rel in comp["modified"]:
+            print(f"    \033[35m[MODIFIED]\033[0m {rel}")
+        for err in comp["errors"]:
+            print(f"    \033[31m[ERROR]\033[0m {err['path']}: {err['error']}")
+        if comp["parity"]:
+            print("    \033[32m[✓ 100% PARITY]\033[0m All tracked files are completely identical!")
 
-        files1 = {}
-        for root, dirs, files in os.walk(dir1):
-            dirs[:] = [d for d in dirs if d not in {".git", "__pycache__", ".DS_Store"}]
-            for f in files:
-                if f.endswith((".pyc", ".tmp")):
-                    continue
-                p = Path(root) / f
-                files1[p.relative_to(dir1)] = p
-
-        files2 = {}
-        for root, dirs, files in os.walk(dir2):
-            dirs[:] = [d for d in dirs if d not in {".git", "__pycache__", ".DS_Store"}]
-            for f in files:
-                if f.endswith((".pyc", ".tmp")):
-                    continue
-                p = Path(root) / f
-                files2[p.relative_to(dir2)] = p
-
-        all_rel = sorted(set(files1.keys()) | set(files2.keys()))
-        repo_diff_count = 0
-
-        for rel in all_rel:
-            f1 = files1.get(rel)
-            f2 = files2.get(rel)
-
-            if f1 and not f2:
-                print(f"    \033[36m[NEW in {prefix1}]\033[0m {rel}")
-                total_new += 1
-                repo_diff_count += 1
-            elif f2 and not f1:
-                print(f"    \033[33m[ONLY in {prefix2}]\033[0m {rel}")
-                total_missing += 1
-                repo_diff_count += 1
-            else:
-                try:
-                    b1 = f1.read_bytes()
-                    b2 = f2.read_bytes()
-                    if b1 == b2:
-                        total_identical += 1
-                    else:
-                        print(f"    \033[35m[MODIFIED]\033[0m {rel}")
-                        total_diff += 1
-                        repo_diff_count += 1
-                except Exception as e:
-                    print(f"    \033[31m[ERROR]\033[0m {rel}: {e}")
-
-        if repo_diff_count == 0:
-            print(f"    \033[32m[✓ 100% PARITY]\033[0m All tracked files are completely identical!")
-
+    s = report["summary"]
     print("\n" + "=" * 68)
-    print(f"  Summary: {total_identical} Identical | {total_diff} Modified | {total_new} New in {prefix1} | {total_missing} Only in {prefix2}")
+    print(f"  Summary: {s['identical']} Identical | {s['modified']} Modified | {s['new_in_first']} New in {prefix1} | {s['only_in_second']} Only in {prefix2}")
     print("=" * 68)
 
 
-def tools_lib_rename(rel_path: str, basename: str) -> str:
-    if basename.startswith("labadmin_"):
-        return "lab_" + basename[5:]
-    return basename
+try:
+    from engine.distill import (  # noqa: E402
+        _execute_distill_openlabops_hub,
+        _verify_openlabops_structural_integrity,
+        distill_openlabops_hub,
+        sanitize_openlab_text,
+        verify_openlabops_sanitization,
+    )
+except ImportError:
+    def distill_openlabops_hub(args):
+        print("  [INFO] OpenLabOps is the distilled downstream operations hub.")
+        return 0
 
+    def _execute_distill_openlabops_hub(args):
+        return 0
 
-def docs_rename(rel_path: str, basename: str) -> str:
-    if basename.startswith("labadmin-"):
-        return "lab-" + basename[5:]
-    return basename
-
-
-OPENLAB_ALLOWED_DOCS = {
-    # 根手冊
-    "README.md",
-    # Ansible 通用手冊
-    "ansible/README.md",
-    "ansible/custom-package-facts.md",
-    "ansible/inventory.md",
-    "ansible/roles-modularization-spec.md",
-    "ansible/playbooks/dotfiles-deployment.md",
-    "ansible/playbooks/endpoint-bootstrap.md",
-    "ansible/playbooks/node-provisioning.md",
-    "ansible/playbooks/package-management.md",
-    "ansible/playbooks/playbooks-overview.md",
-    "ansible/scripts/audit-nodes.md",
-    "ansible/scripts/sync-host-package-vars.md",
-    # 架構核心規格
-    "architecture/ansible-architecture.md",
-    "architecture/code-config-separation-plan.md",
-    "architecture/dagger-testing-environment-spec.md",
-    "architecture/federation-synthesis-spec.md",
-    "architecture/incubator-and-initialization-spec.md",
-    "architecture/node-onboarding-and-ingestion-spec.md",
-    "architecture/package-information-spec.md",
-    "architecture/playbook-parameterized-abstraction-spec.md",
-    "architecture/template-compiler-and-neutral-roles.md",
-    "architecture/tools-architecture.md",
-    "architecture/tools-workflow-playbook-mapping.md",
-    # 安全通用規格
-    "security/action-secrets-spec.md",
-    "security/ssh-key-mapping.md",
-    "security/ssh-keys-spec.md",
-    # 工具庫手冊
-    "tools/README.md",
-    "tools/curses-tui-spec.md",
-    "tools/endpoint-ssh-tools.md",
-    "tools/installation-spec.md",
-    "tools/labadmin-backup.md",
-    "tools/labadmin-info.md",
-    "tools/labadmin-node.md",
-    "tools/labadmin-setup.md",
-    "tools/labadmin-ssh.md",
-    "tools/labadmin-status.md",
-    "tools/labadmin-tools.md",
-    "tools/labadmin-upgrade.md",
-    "tools/ssh-tools-integration.md",
-    "tools/todo.md",
-    "tools/versioning-spec.md",
-    "tools/core/config.md",
-    "tools/core/gitea-api.md",
-    "tools/core/live-probe.md",
-    "tools/core/render-node-doc.md",
-    "tools/core/ui-menu.md",
-    "tools/core/ui-theme.md",
-    "tools/core/version.md",
-    # 使用者操作手冊
-    "user_manual/README.md",
-    # Workflows 通用指南
-    "workflows/README.md",
-    "workflows/post-push-trigger.md",
-    "workflows/sync-package-inventory.md",
-    "workflows/workflows-guide.md",
-}
-
-
-def is_openlab_doc_allowed(rel_doc_path: str) -> bool:
-    """依據 docs/architecture/openlab-distill-sanitization-spec.md §3 判定手冊是否在白名單內"""
-    if rel_doc_path.startswith("user_manual/"):
-        return True
-    norm_path = rel_doc_path.replace("tools/lab-", "tools/labadmin-")
-    return rel_doc_path in OPENLAB_ALLOWED_DOCS or norm_path in OPENLAB_ALLOWED_DOCS
-
-
-# Downstream OpenLabOps stub
-def sanitize_openlab_text(content: str, rel_path: str = '') -> str:
-    return content
-
-def verify_openlabops_sanitization(target_dir: Path):
-    return True
-
-def distill_openlabops_hub(args):
-    print('  [INFO] OpenLabOps is the distilled downstream operations hub.')
-    return 0
-
-def _execute_distill_openlabops_hub(args):
-    return 0
 
 def _get_engine_version() -> str:
     ver_file = OPS_DIR / "VERSION"

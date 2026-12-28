@@ -133,13 +133,13 @@ def update_tools_from_gitea(force: bool = False, check_only: bool = False) -> bo
             seen_urls.add(archive_url)
             ui_info(f"正在從 Gitea 下載最新工具代碼: {archive_url}")
             try:
-                req = urllib.request.Request(archive_url, headers=headers)
-                with urllib.request.urlopen(req, timeout=10) as resp, open(tar_path, "wb") as out_f:
-                    if resp.status == 200:
-                        shutil.copyfileobj(resp, out_f)
-                        downloaded = True
-                        break
-            except Exception as e:
+                from core.gitea_api import gitea_http_request
+                status, body = gitea_http_request(archive_url, headers=headers, timeout=10)
+                if status == 200:
+                    Path(tar_path).write_bytes(body)
+                    downloaded = True
+                    break
+            except (urllib.error.URLError, OSError) as e:
                 last_err = e
 
         try:
@@ -330,14 +330,14 @@ def sync_federation_repos(dry_run: bool = False) -> bool:
         for s_owner, s_repo in src_candidates:
             for branch in ("master", "main"):
                 url = f"{GITEA_URL}/api/v1/repos/{s_owner}/{s_repo}/archive/{branch}.tar.gz"
-                req = urllib.request.Request(url, headers={"Authorization": f"token {token}"})
                 try:
-                    with urllib.request.urlopen(req, timeout=15) as resp:
-                        if resp.status == 200:
-                            tar_path.write_bytes(resp.read())
-                            downloaded_src = f"{s_owner}/{s_repo}@{branch}"
-                            break
-                except Exception:
+                    from core.gitea_api import gitea_http_request
+                    status, body = gitea_http_request(url, headers={"Authorization": f"token {token}"}, timeout=15)
+                    if status == 200:
+                        tar_path.write_bytes(body)
+                        downloaded_src = f"{s_owner}/{s_repo}@{branch}"
+                        break
+                except (urllib.error.URLError, OSError):
                     continue
             if downloaded_src:
                 break

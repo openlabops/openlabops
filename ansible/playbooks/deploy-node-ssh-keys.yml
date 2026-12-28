@@ -203,11 +203,36 @@
         backup: yes
       when: target_user_check.rc == 0 and deploy_ssh_config and resolved_configs_dir != ''
 
+    - name: 確保 /home/{{ target_account }}/.ssh/sockets 目錄存在 (支援 ControlMaster)
+      ansible.builtin.file:
+        path: "/home/{{ target_account }}/.ssh/sockets"
+        state: directory
+        owner: "{{ target_account }}"
+        mode: '0700'
+      when: target_user_check.rc == 0 and deploy_ssh_config
+
+    - name: 複製標準 SSH Config 至 /root/.ssh/config (所有標準節點，排除 Appliance)
+      ansible.builtin.copy:
+        src: "{{ resolved_configs_dir }}/ssh-config/{{ ssh_profile }}/config"
+        dest: "/root/.ssh/config"
+        owner: root
+        mode: '0600'
+        backup: yes
+      when: deploy_ssh_config and resolved_configs_dir != '' and ('appliances' not in group_names) and ((node_category | default('server')) not in ['appliance', 'hypervisor', 'storage'])
+
+    - name: 確保 /root/.ssh/sockets 目錄存在 (支援 ControlMaster)
+      ansible.builtin.file:
+        path: "/root/.ssh/sockets"
+        state: directory
+        owner: root
+        mode: '0700'
+      when: deploy_ssh_config and ('appliances' not in group_names) and ((node_category | default('server')) not in ['appliance', 'hypervisor', 'storage'])
+
     # --------------------------------------------------------------------------
     # 6. 更新目標節點之 openlab-secrets Git Commit SHA 記錄與解鎖門禁
     # --------------------------------------------------------------------------
-    - name: 取得機密庫 (openlab-secrets) 最新 Git Commit SHA
-      ansible.builtin.command: git rev-parse HEAD
+    - name: 取得機密庫 (openlab-secrets) ssh-key 最新 Git Commit SHA
+      ansible.builtin.shell: git log -1 --format=%H -- ssh-key | grep -E '^[0-9a-f]{40}$' || git rev-parse HEAD
       args:
         chdir: "{{ resolved_secrets_dir | default('.') }}"
       delegate_to: localhost

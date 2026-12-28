@@ -18,7 +18,7 @@ if LIB_DIR not in sys.path:
 
 from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error
 from core.ui_menu import ui_select, ui_confirm
-from core.config import get_cluster_prefix, is_openlab
+from core.config import get_cluster_prefix
 from core.version import get_local_version
 from core.gitea_api import gitea_dispatch
 from sync_ssh_config import sync_ssh_config
@@ -123,7 +123,6 @@ def rotate_all_server_keys(target_nodes: str = "dev") -> bool:
 
 def interactive_menu():
     while True:
-        from core.version import get_local_version
         local_ver = get_local_version()
         ui_header(f"OpenLabOps Cluster SSH Suite (lab-ssh v{local_ver})")
         ui_kv("控制端點", socket.gethostname() + (" [WSL 環境]" if is_wsl() else ""))
@@ -208,6 +207,9 @@ def main(args_list=None):
     parser.add_argument("--revoke", type=str, help=t("ssh.cli_revoke", "Revoke SSH public key for the specified endpoint (e.g. --revoke laptop)"))
     parser.add_argument("--clean-auth-keys", action="store_true", help=t("ssh.cli_clean_auth", "Audit and clean stale/unauthorized keys from remote authorized_keys"))
     parser.add_argument("--apply", action="store_true", help=t("ssh.cli_apply", "Apply changes for --clean-auth-keys (default: dry-run)"))
+    parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="Preview action without dispatching remote workflows")
+    parser.add_argument("--non-interactive", action="store_true", help="Fail instead of opening interactive menu when no action flag is provided")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON result")
 
     args = parser.parse_args(args_list)
 
@@ -215,6 +217,32 @@ def main(args_list=None):
         from core.version import print_version
         print_version("OpenLabOps SSH Suite (lab-ssh)")
         return
+
+    action = (
+        "rotate-all" if args.rotate_all
+        else "rotate-ansible" if args.rotate_ansible
+        else "rotate-storage" if args.rotate_storage
+        else "rotate-kvm" if args.rotate_kvm
+        else "rotate-git" if args.rotate_git
+        else "gen-key" if args.gen_key is not None
+        else "sync-keys" if args.sync_keys
+        else "sync-config" if args.sync_config
+        else "revoke" if args.revoke
+        else "clean-auth-keys" if args.clean_auth_keys
+        else ""
+    )
+
+    if args.dry_run and action:
+        import json
+        payload = {"tool": "lab-ssh", "action": action, "dry_run": True, "ok": True, "target": args.target, "message": f"Would run ssh action '{action}'"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[DRY-RUN] {payload['message']} (target={args.target})")
+        return
+
+    if not action and (args.non_interactive or args.as_json or args.dry_run):
+        import json
+        payload = {"tool": "lab-ssh", "action": "none", "dry_run": bool(args.dry_run), "ok": False, "target": args.target, "message": "No action flag specified"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[ERROR] {payload['message']}")
+        sys.exit(1)
 
     from core.lockout import enforce_lockout_guard
     enforce_lockout_guard(allow_readonly=False)

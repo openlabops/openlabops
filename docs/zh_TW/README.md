@@ -30,6 +30,7 @@
 * [CLI 工具庫架構手冊](architecture/tools-architecture.md)
 * [套件資訊管理規格書](architecture/package-information-spec.md)
 * [節點動態納管與自動預分類架構規格書](architecture/node-onboarding-and-ingestion-spec.md)
+* [L0 / L1 / L2 / L3 漸進重構進度與合約手冊](architecture/l0-l3-refactoring-progress.md)
 
 ### 2. 安全金鑰與機密管理 (security/)
 * [全網 SSH 金鑰定義與安全連線總規範 (SSOT)](security/ssh-keys-spec.md)

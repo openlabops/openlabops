@@ -111,18 +111,52 @@ def check_lockout_status() -> tuple:
         )
     return False, ""
 
-def enforce_lockout_guard(tool_name: str = "", allow_readonly: bool = False):
+def get_lockout_enforce_flag() -> str:
+    return f"{get_cluster_state_prefix().upper()}_ENFORCE_LOCKOUT"
+
+
+def is_lockout_enforcement_enabled() -> bool:
     """
-    呼叫此函數可在執行任何維運/Ansible 操作前進行門禁檢查。
-    若被鎖定且非唯讀操作，直接印出警告並 exit(1)。
+    門禁硬阻斷預設退居二線 (opt-in)：
+    - 若設定 `<PREFIX>_ENFORCE_LOCKOUT=1` 則啟用硬阻斷。
+    - 否則在 enforce_lockout_guard() 僅記錄警示並回傳，不阻斷工具執行。
+    （註：check_lockout_status() 仍維持唯讀檢查回傳真實鎖定狀態。）
+    """
+    flag = get_lockout_enforce_flag()
+    return os.environ.get(flag) == "1" or os.environ.get("OPENLAB_ENFORCE_LOCKOUT") == "1"
+
+
+def get_lockout_report(tool_name: str = "", allow_readonly: bool = False) -> dict:
+    """
+    純 L1 門禁檢查：回傳結構化報告 dict，絕不呼叫 sys.exit() 或寫入 stderr。
+    欄位：locked / enforced / allowed / reason / tool
     """
     if allow_readonly:
-        return True
+        return {"locked": False, "enforced": False, "allowed": True, "reason": "", "tool": tool_name}
     is_locked, reason = check_lockout_status()
-    if is_locked:
+    enforced = bool(is_locked and is_lockout_enforcement_enabled())
+    return {
+        "locked": is_locked,
+        "enforced": enforced,
+        "allowed": not enforced,
+        "reason": reason,
+        "tool": tool_name,
+    }
+
+
+def enforce_lockout_guard(tool_name: str = "", allow_readonly: bool = False):
+    """
+    CLI 薄殼相容函式：委派 get_lockout_report()，
+    預設退居二線（非硬阻斷）；僅於啟用 ENFORCE_LOCKOUT 時 exit(1)。
+    """
+    report = get_lockout_report(tool_name=tool_name, allow_readonly=allow_readonly)
+    if report["locked"]:
         prefix = f" ({tool_name})" if tool_name else ""
-        sys.stderr.write(f"\n\033[1;31m[!] 門禁阻斷 (NODE LOCKOUT){prefix} [INV-02]:\033[0m\n{reason}\n\n")
-        sys.exit(1)
+        if report["enforced"]:
+            sys.stderr.write(f"\n[!] NODE LOCKOUT{prefix} [INV-02]:\n{report['reason']}\n\n")
+            sys.exit(1)
+        sys.stderr.write(f"[WARN] NODE LOCKOUT (soft){prefix}: {report['reason'].splitlines()[0]}\n")
+        return False
     return True
 
 

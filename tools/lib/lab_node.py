@@ -111,11 +111,28 @@ def save_current_snapshot(nodes: list):
             pass
 
 
-def list_nodes():
-    """顯示已納管節點清冊 (比對遠端與本機快取，一致則秒讀快取，不一致自動同步)"""
-    ui_header(f"OpenLabOps 已納管節點清單 (lab-node list v{get_local_version()})")
+def fetch_nodes_snapshot() -> dict:
+    """L1 純資料編排：同步並回傳受控節點清冊結構化資料（零 UI 輸出）。"""
     from core.gitea_api import sync_remote_node_cache_if_needed
     nodes, source_label, is_online = sync_remote_node_cache_if_needed()
+    return {
+        "online": bool(is_online),
+        "source": source_label or "",
+        "count": len(nodes or []),
+        "nodes": nodes or [],
+    }
+
+
+def list_nodes(as_json: bool = False):
+    """顯示已納管節點清冊 (比對遠端與本機快取，一致則秒讀快取，不一致自動同步)"""
+    snap = fetch_nodes_snapshot()
+    if as_json:
+        print(json.dumps(snap, ensure_ascii=False, indent=2))
+        return
+    ui_header(f"OpenLabOps 已納管節點清單 (lab-node list v{get_local_version()})")
+    nodes = snap["nodes"]
+    source_label = snap["source"]
+    is_online = snap["online"]
     if not is_online and not nodes:
         ui_error("離線狀態：無法連線至 Gitea 聯邦倉庫取得節點事實。")
         return
@@ -465,8 +482,6 @@ def run_node_onboarding(
         ui_error(f"找不到注入腳本: {PROBE_SCRIPT}")
         return False
 
-    script_content = PROBE_SCRIPT.read_text(encoding="utf-8")
-
     # 1. 委派 engine.onboard.onboard_node 執行 PTY 開門與探測
     ui_info(f"正在與目標主機 {target_ip} 建立 SSH 連線並注入引導腳本 (PTY 模擬與即時認證)...")
     if str(OPS_DIR) not in sys.path:
@@ -585,19 +600,19 @@ def run_node_onboarding(
 
 
 def revoke_remote_management_key(host: str, target_user: str = None, timeout: int = 8) -> bool:
-    """連線至遠端節點，自其 ~/.ssh/authorized_keys 中收回管理端公鑰（委派 engine.onboard [ARCH-03]）"""
+    """連線至遠端節點，自其 ~/.ssh/authorized_keys 中收回管理端公鑰（委派 engine.ops.node [L1]）"""
     target_user = target_user or get_ansible_user()
     if str(OPS_DIR) not in sys.path:
         sys.path.insert(0, str(OPS_DIR))
     try:
-        from engine.onboard import revoke_remote_management_key as _engine_revoke
-        return _engine_revoke(host, target_user=target_user, timeout=timeout)
+        from engine.ops.node import revoke_remote_management_key as _engine_revoke
+        return _engine_revoke(host, target_user=target_user, timeout=timeout, ops_dir=OPS_DIR)
     except ImportError:
         return False
 
 
 def remove_node(target: str, force: bool = False, purge: bool = False, no_revoke: bool = False) -> bool:
-    """從叢集中解除管控、下架節點並處理事實配置與備份檔案（委派 engine.onboard.decommission_node [ARCH-03]）"""
+    """從叢集中解除管控、下架節點並處理事實配置與備份檔案（委派 engine.ops.node.decommission_node [L1]）"""
     ui_header(f"節點除役與脫離管控精靈 (lab-node remove v{get_local_version()})")
     if not force:
         if not ui_confirm(f"確定要將節點 [{target}] 解除管控並自叢集中除役？", "n"):
@@ -612,17 +627,18 @@ def remove_node(target: str, force: bool = False, purge: bool = False, no_revoke
     if str(OPS_DIR) not in sys.path:
         sys.path.insert(0, str(OPS_DIR))
     try:
-        from engine.onboard import decommission_node
+        from engine.ops.node import decommission_node
         target_account = get_ansible_user()
         return decommission_node(
             target=target,
             target_user=target_account,
             purge=purge_data,
             no_revoke=no_revoke,
-            callback=lambda msg: ui_info(msg.strip())
+            callback=lambda msg: ui_info(msg.strip()),
+            ops_dir=OPS_DIR,
         )
     except ImportError as e:
-        ui_error(f"無法載入 engine.onboard: {e}")
+        ui_error(f"無法載入 engine.ops.node: {e}")
         return False
 
 
@@ -770,16 +786,17 @@ def main():
     # remove subcommand
     rm_parser = subparsers.add_parser("remove", help=t("node.cli_remove", "Decommission and remove a node"))
     rm_parser.add_argument("target", help=t("node.cli_rm_target", "Target node hostname or IP"))
-    rm_parser.add_argument("-f", "--force", action="store_true", help=t("node.cli_rm_force", "Force removal without interactive confirmation"))
+    rm_parser.add_argument("-f", "--force", "--yes", dest="force", action="store_true", help=t("node.cli_rm_force", "Force removal without interactive confirmation"))
     rm_parser.add_argument("--purge", action="store_true", help=t("node.cli_rm_purge", "Purge node facts and backups (default: archive)"))
     rm_parser.add_argument("--no-revoke", action="store_true", help=t("node.cli_rm_no_revoke", "Skip revoking public keys from remote authorized_keys"))
 
     # list subcommand
-    subparsers.add_parser("list", help=t("node.cli_list", "List managed nodes"))
+    list_parser = subparsers.add_parser("list", help=t("node.cli_list", "List managed nodes"))
+    list_parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON snapshot")
 
     # sync subcommand
     sync_parser = subparsers.add_parser("sync", help=t("node.cli_sync", "Sync local node definitions to remote federation repo and recalculate snapshots"))
-    sync_parser.add_argument("--dry-run", action="store_true", help="Preview local vs remote node diff without pushing")
+    sync_parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="Preview local vs remote node diff without pushing")
 
     args = parser.parse_args()
 
@@ -798,7 +815,7 @@ def main():
     elif args.subcommand == "remove":
         remove_node(args.target, force=args.force, purge=args.purge, no_revoke=args.no_revoke)
     elif args.subcommand == "list":
-        list_nodes()
+        list_nodes(as_json=getattr(args, "as_json", False))
     elif args.subcommand == "sync":
         ok = sync_nodes_to_federation(dry_run=getattr(args, "dry_run", False), emit=print)
         if not ok:

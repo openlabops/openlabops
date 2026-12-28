@@ -1,0 +1,158 @@
+---
+# ==============================================================================
+# Playbook: Deploy Common & OS Systemd Timers (docker-auto-update, auto-backup)
+# Target: {{ target | default(target_hosts | default('photonos')) }}
+# Source:
+#   - {{ configs_repo_dir }}/common/systemd/
+#   - {{ configs_repo_dir }}/os/<os_subdir>/systemd/
+# ==============================================================================
+- name: Deploy Common and OS Systemd Timers
+  hosts: "{{ target | default(target_hosts | default('photonos')) }}"
+  gather_facts: true
+  become: true
+
+  vars:
+    app_prefix: "{{ repo_prefix | default('openlab') }}"
+    configs_repo_dir: "{{ host_configs_dir | default(custom_configs_root | default(lookup('env', 'HOME') + '/' + app_prefix + '-configs')) }}"
+    run_now: false
+    schedule_map:
+      Base:
+        docker_update: "*-*-* 03:20:00"
+        auto_backup: "*-*-* 01:30:00"
+      Public:
+        docker_update: "*-*-* 03:45:00"
+        auto_backup: "*-*-* 02:00:00"
+      Private:
+        docker_update: "*-*-* 04:10:00"
+        auto_backup: "*-*-* 02:30:00"
+      remote-node1:
+        docker_update: "*-*-* 03:00:00"
+      remote-node2:
+        docker_update: "*-*-* 03:20:00"
+      edge-node:
+        docker_update: "*-*-* 03:00:00"
+    docker_auto_update_schedule: "{{ (schedule_map[inventory_hostname] | default({})).docker_update | default('*-*-* 03:00:00') }}"
+    docker_auto_update_jitter: 600
+    auto_backup_schedule: "{{ (schedule_map[inventory_hostname] | default({})).auto_backup | default('*-*-* 02:00:00') }}"
+    auto_backup_jitter: 300
+
+  tasks:
+    # --------------------------------------------------------------------------
+    # 1. Common docker-auto-update suite (PhotonOS + OCI)
+    # --------------------------------------------------------------------------
+    - name: Deploy common docker-auto-update.service
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/common/systemd/docker-auto-update.service"
+        dest: /etc/systemd/system/docker-auto-update.service
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Deploy common docker-auto-update.sh
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/common/systemd/docker-auto-update.sh"
+        dest: /etc/systemd/system/docker-auto-update.sh
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Render common docker-auto-update.timer
+      ansible.builtin.template:
+        src: "{{ configs_repo_dir }}/common/systemd/docker-auto-update.timer.j2"
+        dest: /etc/systemd/system/docker-auto-update.timer
+        owner: root
+        group: root
+        mode: '0644'
+
+    # --------------------------------------------------------------------------
+    # 2. PhotonOS-only auto-backup suite
+    # --------------------------------------------------------------------------
+    - name: Deploy PhotonOS auto-backup.service
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/os/photonos/systemd/auto-backup.service"
+        dest: /etc/systemd/system/auto-backup.service
+        owner: root
+        group: root
+        mode: '0644'
+      when: (os_family | default('')) == 'PhotonOS'
+
+    - name: Deploy PhotonOS auto-backup.sh
+      ansible.builtin.copy:
+        src: "{{ configs_repo_dir }}/os/photonos/systemd/auto-backup.sh"
+        dest: /etc/systemd/system/auto-backup.sh
+        owner: root
+        group: root
+        mode: '0755'
+      when: (os_family | default('')) == 'PhotonOS'
+
+    - name: Render PhotonOS auto-backup.timer
+      ansible.builtin.template:
+        src: "{{ configs_repo_dir }}/os/photonos/systemd/auto-backup.timer.j2"
+        dest: /etc/systemd/system/auto-backup.timer
+        owner: root
+        group: root
+        mode: '0644'
+      when: (os_family | default('')) == 'PhotonOS'
+
+    # --------------------------------------------------------------------------
+    # 3. Reload systemd and reset stuck oneshot services / restart timers
+    # --------------------------------------------------------------------------
+    - name: Reload systemd daemon
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Stop stale active(exited) docker-auto-update.service
+      ansible.builtin.systemd:
+        name: docker-auto-update.service
+        state: stopped
+
+    - name: Enable and restart docker-auto-update.timer
+      ansible.builtin.systemd:
+        name: docker-auto-update.timer
+        enabled: true
+        state: restarted
+
+    - name: Stop stale active(exited) auto-backup.service
+      ansible.builtin.systemd:
+        name: auto-backup.service
+        state: stopped
+      when: (os_family | default('')) == 'PhotonOS'
+
+    - name: Enable and restart auto-backup.timer
+      ansible.builtin.systemd:
+        name: auto-backup.timer
+        enabled: true
+        state: restarted
+      when: (os_family | default('')) == 'PhotonOS'
+
+    # --------------------------------------------------------------------------
+    # 4. Optional immediate execution to verify and measure duration
+    # --------------------------------------------------------------------------
+    - name: Run docker-auto-update.service now and measure duration
+      ansible.builtin.shell: |
+        set -e
+        START=$(date +%s)
+        systemctl start docker-auto-update.service
+        END=$(date +%s)
+        echo "docker-auto-update elapsed: $((END - START))s"
+      register: docker_update_run
+      when: run_now | bool
+
+    - name: Run auto-backup.service now and measure duration
+      ansible.builtin.shell: |
+        set -e
+        START=$(date +%s)
+        systemctl start auto-backup.service
+        END=$(date +%s)
+        echo "auto-backup elapsed: $((END - START))s"
+      register: auto_backup_run
+      when:
+        - run_now | bool
+        - (os_family | default('')) == 'PhotonOS'
+
+    - name: Show execution durations
+      ansible.builtin.debug:
+        msg:
+          - "{{ docker_update_run.stdout | default('skipped') }}"
+          - "{{ auto_backup_run.stdout | default('skipped') }}"
+      when: run_now | bool

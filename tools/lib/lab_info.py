@@ -8,6 +8,7 @@ OpenLabOps Node Information, Audit & Workspace Sync Suite (lab-info)
 
 import os
 import sys
+import json
 import socket
 import subprocess
 import argparse
@@ -114,7 +115,6 @@ def run_full_sync_cycle() -> bool:
 
 def interactive_menu():
     while True:
-        from core.version import get_local_version
         local_ver = get_local_version()
         ui_header(f"OpenLabOps Node Info & Docs Suite (lab-info v{local_ver})")
         ui_kv("本機工作區", WORKSPACE_CONFIGS_DIR or "(API/Cache 獨立模式)")
@@ -154,6 +154,9 @@ def main(args_list=None):
     parser.add_argument("-d", "--dispatch-only", action="store_true", help=t("info.cli_dispatch", "Only dispatch Gitea Actions audit workflow"))
     parser.add_argument("-p", "--pull-only", action="store_true", help=t("info.cli_pull", "Only pull local openlab-configs workspace"))
     parser.add_argument("-r", "--render-only", action="store_true", help=t("info.cli_render", "Only render Markdown manuals from local JSON"))
+    parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="Preview action without dispatching remote workflows")
+    parser.add_argument("--non-interactive", action="store_true", help="Fail instead of opening interactive menu when no action flag is provided")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON result")
 
     args = parser.parse_args(args_list)
 
@@ -162,24 +165,45 @@ def main(args_list=None):
         print_version("OpenLabOps Node Info Suite (lab-info)")
         return
 
+    action = "dispatch" if args.dispatch_only else ("pull" if args.pull_only else ("render" if args.render_only else ("all" if args.all else "")))
+
+    if args.dry_run and action:
+        payload = {"tool": "lab-info", "action": action, "dry_run": True, "ok": True, "target": "configs", "message": f"Would run info action '{action}'"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[DRY-RUN] {payload['message']}")
+        return
+
+    if not action and (args.non_interactive or args.as_json or args.dry_run):
+        payload = {"tool": "lab-info", "action": "none", "dry_run": bool(args.dry_run), "ok": False, "target": "configs", "message": "No action flag specified (--all, --dispatch-only, --pull-only, or --render-only)"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[ERROR] {payload['message']}")
+        sys.exit(1)
+
     from core.lockout import enforce_lockout_guard
     enforce_lockout_guard(allow_readonly=bool(args.pull_only or args.render_only))
 
     if args.dispatch_only:
-        if not dispatch_node_docs_update():
+        ok = dispatch_node_docs_update()
+        if args.as_json:
+            print(json.dumps({"tool": "lab-info", "action": "dispatch", "dry_run": False, "ok": bool(ok), "target": "configs", "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
+        if not ok:
             sys.exit(1)
         return
 
     if args.pull_only:
         pull_local_workspace_configs()
+        if args.as_json:
+            print(json.dumps({"tool": "lab-info", "action": "pull", "dry_run": False, "ok": True, "target": "configs", "message": "completed"}, ensure_ascii=False, indent=2))
         return
 
     if args.render_only:
         render_markdown_docs()
+        if args.as_json:
+            print(json.dumps({"tool": "lab-info", "action": "render", "dry_run": False, "ok": True, "target": "configs", "message": "completed"}, ensure_ascii=False, indent=2))
         return
 
     if args.all:
         run_full_sync_cycle()
+        if args.as_json:
+            print(json.dumps({"tool": "lab-info", "action": "all", "dry_run": False, "ok": True, "target": "configs", "message": "completed"}, ensure_ascii=False, indent=2))
         return
 
     # 若無參數，預設提供互動式選單

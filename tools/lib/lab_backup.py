@@ -7,6 +7,7 @@ OpenLabOps Cluster Backup & Shared Config Deployment Suite (lab-backup)
 
 import os
 import sys
+import json
 import socket
 import argparse
 import subprocess
@@ -17,9 +18,19 @@ if LIB_DIR not in sys.path:
 
 from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error
 from core.ui_menu import ui_select, ui_confirm
-from core.config import get_cluster_prefix, is_openlab
+from core.config import get_cluster_prefix
 from core.version import get_local_version
 from core.gitea_api import gitea_dispatch
+
+
+def trigger_node_backup(target_hosts: str) -> bool:
+    """觸發指定節點之宣告式備份工作流 (backup-node.yml)"""
+    ui_info(f"正在派發節點 [{target_hosts}] 備份工作流 (backup-node.yml)...")
+    payload = {"ref": "main", "inputs": {"target_hosts": target_hosts}}
+    success = gitea_dispatch("backup-node.yml", payload)
+    if success:
+        ui_success(f"節點 [{target_hosts}] 組態備份完成！")
+    return success
 
 
 def trigger_gateway_backup() -> bool:
@@ -97,7 +108,6 @@ def trigger_selective_node_backup() -> bool:
 
 def interactive_menu():
     while True:
-        from core.version import get_local_version
         local_ver = get_local_version()
         current_host = socket.gethostname().split('.')[0].lower()
         ui_header(f"OpenLabOps Cluster Backup Suite (lab-backup v{local_ver})")
@@ -147,7 +157,11 @@ def main(args_list=None):
     parser.add_argument("-a", "--all", action="store_true", help=t("backup.cli_all", "Run gateway backup and broadcast shared local configs"))
     parser.add_argument("-g", "--gateway", action="store_true", help=t("backup.cli_gateway", "Backup Gateway firewall and DNS configs"))
     parser.add_argument("-b", "--broadcast", "--family-deploy", action="store_true", help=t("backup.cli_broadcast", "Collect local configs and broadcast shared changes across fleet"))
+    parser.add_argument("-n", "--node", type=str, help="Backup specific node(s) using backup-node.yml (e.g. node1,node2)")
     parser.add_argument("-s", "--source", type=str, help=t("backup.cli_source", "Specify source host for config collection (default: localhost)"))
+    parser.add_argument("--dry-run", "--check", dest="dry_run", action="store_true", help="Preview action without dispatching remote workflows")
+    parser.add_argument("--non-interactive", action="store_true", help="Fail instead of opening interactive menu when no action flag is provided")
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON result")
 
     args = parser.parse_args(args_list)
 
@@ -156,23 +170,52 @@ def main(args_list=None):
         print_version("OpenLabOps Backup Suite (lab-backup)")
         return
 
+    source_host = args.source or socket.gethostname().split('.')[0].lower()
+    action = "all" if args.all else ("gateway" if args.gateway else ("node" if args.node else ("broadcast" if args.broadcast else "")))
+
+    if args.dry_run and action:
+        target = args.node if action == "node" else source_host
+        payload = {"tool": "lab-backup", "action": action, "dry_run": True, "ok": True, "target": target, "message": f"Would run backup action '{action}'"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[DRY-RUN] {payload['message']} (target={target})")
+        return
+
+    if not action and (args.non_interactive or args.as_json or args.dry_run):
+        payload = {"tool": "lab-backup", "action": "none", "dry_run": bool(args.dry_run), "ok": False, "target": source_host, "message": "No action flag specified (--all, --gateway, --node, or --broadcast)"}
+        print(json.dumps(payload, ensure_ascii=False, indent=2) if args.as_json else f"[ERROR] {payload['message']}")
+        sys.exit(1)
+
     from core.lockout import enforce_lockout_guard
     enforce_lockout_guard(allow_readonly=False)
 
-    source_host = args.source or socket.gethostname().split('.')[0].lower()
-
     if args.all:
-        if not run_full_backup_suite(source_host):
+        ok = run_full_backup_suite(source_host)
+        if args.as_json:
+            print(json.dumps({"tool": "lab-backup", "action": "all", "dry_run": False, "ok": bool(ok), "target": source_host, "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
+        if not ok:
+            sys.exit(1)
+        return
+
+    if args.node:
+        ok = trigger_node_backup(args.node)
+        if args.as_json:
+            print(json.dumps({"tool": "lab-backup", "action": "node", "dry_run": False, "ok": bool(ok), "target": args.node, "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
+        if not ok:
             sys.exit(1)
         return
 
     if args.gateway:
-        if not trigger_gateway_backup():
+        ok = trigger_gateway_backup()
+        if args.as_json:
+            print(json.dumps({"tool": "lab-backup", "action": "gateway", "dry_run": False, "ok": bool(ok), "target": "gateway", "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
+        if not ok:
             sys.exit(1)
         return
 
     if args.broadcast:
-        if not trigger_sync_and_broadcast_config(source_host):
+        ok = trigger_sync_and_broadcast_config(source_host)
+        if args.as_json:
+            print(json.dumps({"tool": "lab-backup", "action": "broadcast", "dry_run": False, "ok": bool(ok), "target": source_host, "message": "completed" if ok else "failed"}, ensure_ascii=False, indent=2))
+        if not ok:
             sys.exit(1)
         return
 

@@ -363,6 +363,7 @@ class TestBootSyncAndLockout(unittest.TestCase):
 
         class FakeResponse:
             status = 204
+            def read(self): return b""
             def __enter__(self): return self
             def __exit__(self, *args): pass
 
@@ -452,13 +453,13 @@ class TestArchitecturalInvariants(unittest.TestCase):
         gv_path = REPO_ROOT / "ansible" / "group_vars" / "all.yml"
         gv_content = gv_path.read_text(encoding="utf-8")
         if IS_OPENLAB:
-            self.assertIn("ansible_key_options: 'from=\"192.168.1.0/24\"'", gv_content, "ansible_key_options MUST restrict ansible.pub to 192.168.1.0/24")
+            self.assertIn("ansible_key_options: 'from=\"192.168.1.90\"'", gv_content, "ansible_key_options MUST restrict ansible.pub strictly to Push Runner origin (192.168.1.90)")
         else:
-            self.assertIn("ansible_key_options: 'from=\"192.168.1.0/24\"'", gv_content, "ansible_key_options MUST restrict ansible.pub strictly to service_lan (192.168.1.0/24)")
+            self.assertIn("ansible_key_options: 'from=\"192.168.1.90\"'", gv_content, "ansible_key_options MUST restrict ansible.pub strictly to Push Runner origin (192.168.1.90)")
 
         gv_tpl_path = REPO_ROOT / "templates" / "ansible" / "group_vars_all.yml.j2"
         gv_tpl_content = gv_tpl_path.read_text(encoding="utf-8")
-        self.assertIn("ansible_key_options: 'from=\"{{ networks.service_lan }}\"'", gv_tpl_content, "group_vars_all.yml.j2 MUST restrict ansible_key_options to networks.service_lan")
+        self.assertIn("ansible_key_options: 'from=\"{{ git_platform.ip }}\"'", gv_tpl_content, "group_vars_all.yml.j2 MUST restrict ansible_key_options strictly to git_platform.ip (Push Runner origin)")
 
     def test_inv06_centralized_docs_and_no_duplicate_dirs(self):
         self.assertFalse((REPO_ROOT / "workflows" / "workflows").exists(), "Duplicate workflows/workflows directory must not exist")
@@ -657,8 +658,191 @@ class TestInternationalizationAndLanguageSelection(unittest.TestCase):
             self.assertEqual(len(summary["behind_items"]), 1)
             self.assertEqual(summary["synced_count"], 1)
 
+    def test_status_git_watch_and_sync_drift_rendering(self):
+        import contextlib
+        import io
+        from tools.lib.lab_status import render_git_watch_section, render_sync_drift_section
+
+        git_data = {
+            "items": [{"name": "repo1"}, {"name": "repo2"}],
+            "hold_items": [
+                {
+                    "hostname": "srv1",
+                    "name": "repo1",
+                    "branch": "main",
+                    "state": "DIRTY_HOLD",
+                    "dirty_count": 2,
+                    "ahead": 1,
+                    "behind": 0,
+                }
+            ],
+            "behind_items": [
+                {
+                    "hostname": "srv2",
+                    "name": "repo2",
+                    "branch": "main",
+                    "state": "BEHIND",
+                    "behind": 3,
+                }
+            ],
+            "error_items": [],
+            "synced_count": 1,
+        }
+
+        buf_plain = io.StringIO()
+        with contextlib.redirect_stdout(buf_plain):
+            render_git_watch_section(git_data, box=False)
+        out_plain = buf_plain.getvalue()
+        self.assertIn("DIRTY_HOLD", out_plain)
+        self.assertIn("srv1:repo1", out_plain)
+        self.assertIn("srv2:repo2", out_plain)
+
+        buf_box = io.StringIO()
+        with contextlib.redirect_stdout(buf_box):
+            render_git_watch_section(git_data, box=True)
+        out_box = buf_box.getvalue()
+        self.assertIn("╭──", out_box)
+        self.assertIn("DIRTY_HOLD", out_box)
+
+        buf_drift = io.StringIO()
+        with contextlib.redirect_stdout(buf_drift):
+            render_sync_drift_section(
+                {
+                    "ssh_drift": [{"hostname": "srv1", "local": "abc12345"}],
+                    "token_drift": [{"hostname": "srv2", "local": "NONE"}],
+                }
+            )
+        out_drift = buf_drift.getvalue()
+        self.assertIn("srv1(abc12345)", out_drift)
+        self.assertIn("srv2(NONE)", out_drift)
+        self.assertNotIn("Git Repos Sync & Guard", out_drift)
+
+    def test_engine_core_l0_onboard_and_classifier(self):
+        from engine.core.classifier_core import classify_node
+        from engine.core.onboard_core import is_safe_hostname, normalize_node_facts, sanitize_hostname
+
+        self.assertTrue(is_safe_hostname("web-01.lab"))
+        self.assertFalse(is_safe_hostname("../evil"))
+        self.assertEqual(sanitize_hostname("bad/host name!"), "bad-host-name")
+        self.assertEqual(sanitize_hostname(".."), "node")
+
+        normalized = normalize_node_facts(
+            "srv/01",
+            "192.168.10.25",
+            {"node_category": "appliance", "capabilities": {"has_docker": True}},
+            openlab_mode=True,
+            cluster_domain="lab",
+        )
+        self.assertEqual(normalized["hostname"], "srv-01")
+        self.assertEqual(normalized["fqdn"], "srv-01.lab")
+        self.assertEqual(normalized["subnet_cidr"], "192.168.10.0/24")
+        self.assertEqual(normalized["node_category"], "server")
+        self.assertTrue(normalized["capabilities"]["has_docker"])
+
+        classified = classify_node("ubuntu-app", {"primary_ip": "192.168.10.25", "distribution": "Ubuntu 24.04"})
+        self.assertEqual(classified["node_category"], "server")
+        self.assertEqual(classified["os_family"], "Debian")
+
+    def test_tools_core_l0_status_core(self):
+        from core.status_core import (
+            collect_git_watch_summary,
+            pad_cjk,
+            truncate_cjk,
+            visible_len,
+        )
+        from status_ui import card_bot, card_row, card_top
+
+        self.assertEqual(visible_len("\033[1;32m測試AB\033[0m"), 6)
+        self.assertEqual(visible_len(pad_cjk("測試", 8)), 8)
+        self.assertEqual(truncate_cjk("1234567890", 5), "1234…")
+        self.assertIn("╭── Title", card_top("Title", width=20))
+        row_out = card_row("ok", width=20)
+        self.assertIn("│", row_out)
+        self.assertIn("ok", row_out)
+        self.assertIn("╰─", card_bot(width=20))
+
+        summary = collect_git_watch_summary(
+            {
+                "n1": {"git_repos": [{"name": "r1", "state": "DIRTY_HOLD"}]},
+                "n2": {"git_repos": [{"name": "r2", "state": "BEHIND"}, {"name": "r3", "state": "FETCH_ERR"}, {"name": "r4", "state": "SYNCED"}]},
+            }
+        )
+        self.assertEqual(len(summary["hold_items"]), 1)
+        self.assertEqual(len(summary["behind_items"]), 1)
+        self.assertEqual(len(summary["error_items"]), 1)
+        self.assertEqual(summary["synced_count"], 1)
+
+    def test_lockout_report_pure_l1(self):
+        from core import lockout
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_stamp = Path(tmp) / "synced_ok"
+            with mock.patch.object(lockout, "SYNC_STAMP_FILE", fake_stamp):
+                with mock.patch.object(lockout, "is_node_intermittent", return_value=True):
+                    with mock.patch.dict(os.environ, {"OPENLAB_ENFORCE_LOCKOUT": "0", "OPENLAB_ENFORCE_LOCKOUT": "0"}):
+                        rep = lockout.get_lockout_report("lab-test")
+                        self.assertTrue(rep["locked"])
+                        self.assertFalse(rep["enforced"])
+                        self.assertTrue(rep["allowed"])
+                        self.assertEqual(rep["tool"], "lab-test")
+                    with mock.patch.dict(os.environ, {"OPENLAB_ENFORCE_LOCKOUT": "1"}):
+                        rep_enf = lockout.get_lockout_report("lab-test")
+                        self.assertTrue(rep_enf["locked"])
+                        self.assertTrue(rep_enf["enforced"])
+                        self.assertFalse(rep_enf["allowed"])
+                    rep_ro = lockout.get_lockout_report("lab-test", allow_readonly=True)
+                    self.assertFalse(rep_ro["locked"])
+                    self.assertTrue(rep_ro["allowed"])
+
+    def test_remaining_l0_text_upgrade_and_validators(self):
+        from core.upgrade_core import build_remote_upgrade_command, extract_stage_summary
+        from core.validators_core import compute_git_blob_sha, validate_key_name, validate_yaml_lines
+        from engine.core.text_core import pad_to_width, slice_to_width, wrap_text
+
+        self.assertEqual(slice_to_width("測試AB", 4), "測試")
+        self.assertEqual(len(pad_to_width("ok", 5)), 5)
+        self.assertEqual(wrap_text("hello world test", 11), ["hello world", "test"])
+
+        self.assertEqual(extract_stage_summary("\033[32mDownloading Packages\033[0m"), "下載套件包中...")
+        self.assertEqual(extract_stage_summary("Complete!"), "套件安裝與交易完成")
+        self.assertEqual(extract_stage_summary("   "), "")
+        cmd_apt, mode_apt = build_remote_upgrade_command("apt", "root@10.0.0.2", "deb1")
+        self.assertEqual(mode_apt, "remote_apt")
+        self.assertIn("apt-get dist-upgrade", cmd_apt)
+        cmd_none, reason_none = build_remote_upgrade_command("unknown", "root@10.0.0.2", "app1")
+        self.assertEqual(cmd_none, "")
+        self.assertIn("app1", reason_none)
+
+        self.assertEqual(compute_git_blob_sha("hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a")
+        self.assertTrue(validate_yaml_lines("key: value\n")[0])
+        self.assertFalse(validate_yaml_lines("\tbad: value\n")[0])
+        self.assertEqual(validate_key_name("ansible.key"), "ansible.key")
+        with self.assertRaises(ValueError):
+            validate_key_name("../secret.key")
+
+    def test_gitea_api_networked_http_request_and_raw_fetch(self):
+        from core import gitea_api
+
+        fake_resp = mock.MagicMock()
+        fake_resp.status = 200
+        fake_resp.read.return_value = b"hello world"
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as m_open:
+            status, body = gitea_api.gitea_http_request("http://gitea.mock/api/v1/version", timeout=3)
+            self.assertEqual(status, 200)
+            self.assertEqual(body, b"hello world")
+            self.assertTrue(m_open.called)
+
+        with mock.patch("core.gitea_api.load_gitea_token", return_value="tok"), \
+             mock.patch("core.gitea_api.gitea_http_request", return_value=(200, b"Host foo\n")) as m_req:
+            content = gitea_api.fetch_repo_raw("configs", "ssh-config/config", owner="mock", timeout=5)
+            self.assertEqual(content, "Host foo\n")
+            self.assertIn("/api/v1/repos/mock/configs/raw/ssh-config/config", m_req.call_args.args[0])
+
     def test_compiler_eval_else_not_and_bool(self):
         from engine.compiler import _eval_condition, _stdlib_render_j2
+        from engine.core.compiler_core import _stdlib_render_j2 as core_render_j2, regex_replace
         ctx = {"flag": False, "enabled": True}
         self.assertTrue(_eval_condition("true", ctx))
         self.assertFalse(_eval_condition("false", ctx))
@@ -666,6 +850,8 @@ class TestInternationalizationAndLanguageSelection(unittest.TestCase):
         self.assertFalse(_eval_condition("not enabled", ctx))
         rendered = _stdlib_render_j2("{% if flag %}YES{% else %}NO{% endif %}", ctx)
         self.assertEqual(rendered, "NO")
+        self.assertEqual(core_render_j2("{% if enabled %}OK{% else %}NO{% endif %}", ctx), "OK")
+        self.assertEqual(regex_replace("abc-123", r"\d+", "X"), "abc-X")
 
     def test_yaml_parser_nested_list_dict_and_quoted_hash(self):
         from tools.lib.core.yaml_parser import parse_yaml_text

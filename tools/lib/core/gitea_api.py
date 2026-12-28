@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 import urllib.request
 import urllib.error
-from .ui_theme import ui_info, ui_success, ui_error, ui_warn, ui_header, ui_kv, ui_divider
+from .ui_theme import C_RED, C_RESET, ui_info, ui_success, ui_error, ui_warn, ui_header, ui_kv, ui_divider
 
 from .config import (
     get_gitea_url,
@@ -61,7 +61,8 @@ def load_gitea_token() -> str:
                 if token:
                     _token_cache = token
                     return token
-            except Exception:
+            except OSError as e:
+                sys.stderr.write(f"Warning: Failed to read token candidate {candidate}: {e}\n")
                 continue
 
     ui_error(f"找不到或無權限讀取 Gitea Token (曾嘗試: {TOKEN_FILE}, ~/.gitea_token)")
@@ -279,7 +280,7 @@ def display_run_error_feedback(run_id: int, action_repo: str = None, owner: str 
             if error_snippet:
                 print("\n  🔍 [核心錯誤日誌摘錄 (Root Cause)]:")
                 for line in error_snippet:
-                    print(f"     \033[31m{line}\033[0m")
+                    print(f"     {C_RED}{line}{C_RESET}")
                 print()
         else:
             ui_warn(f"無法取得 Job #{job_id} 之執行日誌。")
@@ -575,7 +576,25 @@ def gitea_dispatch(
     return False
 
 
-def fetch_repo_raw(repo: str, file_path: str, owner: str = None) -> str:
+def gitea_http_request(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict = None,
+    data: bytes = None,
+    timeout: int = 8,
+) -> tuple:
+    """
+    統一 Gitea HTTP 請求基礎出口 (L1)。
+    回傳 (status_code, body_bytes)；網路/HTTP 異常時拋出明確例外由呼叫端決定 fallback。
+    """
+    req_headers = dict(headers or {})
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, resp.read()
+
+
+def fetch_repo_raw(repo: str, file_path: str, owner: str = None, timeout: int = 8) -> str:
     """透過 Gitea API 下載指定倉庫之 Raw 檔案內容"""
     token = load_gitea_token()
     headers = {}
@@ -584,12 +603,11 @@ def fetch_repo_raw(repo: str, file_path: str, owner: str = None) -> str:
     r_owner, target_repo = _resolve_owner_repo(repo, owner)
     api_url = f"{GITEA_URL}/api/v1/repos/{r_owner}/{target_repo}/raw/{file_path}"
     try:
-        req = urllib.request.Request(api_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            if resp.status == 200:
-                return resp.read().decode("utf-8")
-    except Exception:
-        pass
+        status, body = gitea_http_request(api_url, headers=headers, timeout=timeout)
+        if status == 200:
+            return body.decode("utf-8")
+    except (urllib.error.URLError, OSError, UnicodeDecodeError):
+        return ""
     return ""
 
 
@@ -617,7 +635,6 @@ def fetch_remote_node_facts() -> tuple:
     自 Gitea 聯邦倉庫 (configs/node-information 與 operations/conf/nodes) 動態抓取已納管節點事實。
     回傳 (nodes_list, source_label, is_online)。
     """
-    nodes_by_host = {}
     sources = []
     is_online = False
 
@@ -651,7 +668,8 @@ def fetch_remote_node_facts() -> tuple:
                             if isinstance(data, dict):
                                 data.setdefault("hostname", name[5:-5])
                                 all_nodes.append(data)
-                        except Exception:
+                        except json.JSONDecodeError as e:
+                            sys.stderr.write(f"Warning: Failed to parse {configs_repo}/node-information/{name}: {e}\n")
                             continue
             if len(all_nodes) > cnt_before:
                 sources.append(f"{configs_repo}/node-information")
@@ -673,7 +691,8 @@ def fetch_remote_node_facts() -> tuple:
                                 data.setdefault("hostname", h)
                                 all_nodes.append(data)
                                 added_ops = True
-                        except Exception:
+                        except json.JSONDecodeError as e:
+                            sys.stderr.write(f"Warning: Failed to parse {ops_repo}/conf/nodes/{name}: {e}\n")
                             continue
             if added_ops:
                 sources.append(f"{ops_repo}/conf/nodes")
@@ -816,7 +835,7 @@ def get_remote_federation_marker() -> tuple:
 
 
 def _write_node_cache(nodes: list, source_label: str, marker: str):
-    """寫入本機節點快取與 current.json 快照"""
+    """寫入使用者本機節點快取 (~/.cache/)；不寫入唯讀安裝目錄或母體開發庫"""
     cache_file, meta_file = _get_node_cache_paths()
     try:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
@@ -825,22 +844,8 @@ def _write_node_cache(nodes: list, source_label: str, marker: str):
             json.dumps({"marker": marker, "source": source_label, "updated_at": int(time.time())}, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-    except Exception:
-        pass
-
-    # 同步寫入本地 current.json (若目錄存在且可寫)
-    from .config import TOOLS_ROOT
-    snap_candidates = [
-        TOOLS_ROOT.parent / "conf" / "nodes" / "current.json",
-        TOOLS_ROOT / "conf" / "current.json",
-    ]
-    json_str = json.dumps(nodes, indent=2, ensure_ascii=False) + "\n"
-    for snap in snap_candidates:
-        try:
-            if snap.parent.exists():
-                snap.write_text(json_str, encoding="utf-8")
-        except Exception:
-            pass
+    except OSError as e:
+        sys.stderr.write(f"Warning: Failed to write node cache {cache_file}: {e}\n")
 
 
 def _dedupe_node_facts(nodes: list) -> list:
