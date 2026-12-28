@@ -28,7 +28,7 @@ _REPO_ROOT_STR = str(Path(__file__).resolve().parent.parent)
 if _REPO_ROOT_STR not in sys.path:
     sys.path.insert(0, _REPO_ROOT_STR)
 
-from core.ui_theme import strip_ansi, char_width, str_width
+from ui.ui_theme import strip_ansi, char_width, str_width
 from engine.core.text_core import slice_to_width, pad_to_width, wrap_text
 
 # Set low escape sequence delay so ESC is responsive without lagging arrow keys

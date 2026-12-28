@@ -30,8 +30,8 @@ LIB_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
-from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error, C_BOLD, C_RESET, C_CYAN, C_GREEN, C_YELLOW, C_RED, C_DIM
-from core.ui_menu import ui_confirm, ui_select
+from ui.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error, C_BOLD, C_RESET, C_CYAN, C_GREEN, C_YELLOW, C_RED, C_DIM
+from ui.ui_menu import ui_confirm, ui_select
 from core.config import get_path, get_ansible_user, is_openlab, TOOLS_ROOT, _resolve_target_key_path
 from core.live_probe import get_live_cluster_targets, probe_all_cluster_nodes, probe_single_node
 
@@ -48,7 +48,7 @@ def _cleanup_upgrade_logs():
 
 atexit.register(_cleanup_upgrade_logs)
 
-from core.ui_theme import pad_cjk as pad_visible, strip_ansi
+from ui.ui_theme import pad_cjk as pad_visible, strip_ansi
 from core.upgrade_core import build_remote_upgrade_command, extract_stage_summary
 
 
@@ -370,7 +370,7 @@ def upgrade_cluster(target_hosts: list = None, force: bool = False, serial: bool
         return
 
     if not target_hosts and not force:
-        from core.ui_menu import ui_checklist
+        from ui.ui_menu import ui_checklist
         chk_options = [
             f"{c['name']:10} : ▲ {res_map.get(c['name'], {}).get('upg_count', 0)} 待更新 ({', '.join(res_map.get(c['name'], {}).get('upg_samples', []))})"
             for c in candidates

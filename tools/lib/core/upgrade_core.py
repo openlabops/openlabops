@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """
 OpenLabOps - L0 套件升級日誌摘要純函式模組 (upgrade_core)
-重用 core.ui_theme.strip_ansi，零檔案 I/O、零網路耦合 [INV-01]。
+重用 ui.ui_theme.strip_ansi，零檔案 I/O、零網路耦合 [INV-01]。
 """
 
 import re
 
-from core.ui_theme import strip_ansi
+from ui.ui_theme import strip_ansi
 
 
 def extract_stage_summary(line: str) -> str:

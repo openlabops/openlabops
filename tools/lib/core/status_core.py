@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """
 OpenLabOps - L0 狀態摘要聚合純函式模組 (status_core)
-重用 core.ui_theme 之終端寬度與對齊純函式，避免重複實作 [INV-01]。
+重用 ui.ui_theme 之終端寬度與對齊純函式，避免重複實作 [INV-01]。
 零 ANSI 色彩常數與卡片框線渲染（已遷至 L3: status_ui.py）。
 """
 
 import re
 
-from core.ui_theme import pad_cjk, str_width as visible_len, truncate_cjk
+from ui.ui_theme import pad_cjk, str_width as visible_len, truncate_cjk
 
 ANSI_REGEX = re.compile(r'\x1b\[[0-9;]*m')
 CARD_WIDTH = 86

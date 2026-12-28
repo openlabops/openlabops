@@ -14,7 +14,7 @@ from core.status_core import (
     truncate_cjk,
     visible_len,
 )
-from core.ui_theme import ui_header
+from ui.ui_theme import ui_header
 
 DEFAULT_CARD_COLOR = "\033[1;36m"
 _ANSI_DIM = "\033[2m"

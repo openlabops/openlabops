@@ -13,7 +13,7 @@ import threading
 import unicodedata
 from typing import List, Tuple, Optional
 
-from .ui_theme import C_CYAN, C_YELLOW, C_BOLD, C_RESET, C_DIM, C_GREEN, C_RED, ui_warn, char_width, str_width
+from ui.ui_theme import C_CYAN, C_YELLOW, C_BOLD, C_RESET, C_DIM, C_GREEN, C_RED, ui_warn, char_width, str_width
 
 
 # Try to import i18n translator safely

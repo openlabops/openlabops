@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 import urllib.request
 import urllib.error
-from .ui_theme import C_RED, C_RESET, ui_info, ui_success, ui_error, ui_warn, ui_header, ui_kv, ui_divider
+from ui.ui_theme import C_RED, C_RESET, ui_info, ui_success, ui_error, ui_warn, ui_header, ui_kv, ui_divider
 
 from .config import (
     get_gitea_url,

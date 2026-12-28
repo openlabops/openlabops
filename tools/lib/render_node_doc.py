@@ -15,7 +15,7 @@ if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
 try:
-    from core.ui_theme import ui_info, ui_success, ui_warn, ui_error
+    from ui.ui_theme import ui_info, ui_success, ui_warn, ui_error
 except ImportError:
     def ui_info(m): print(f"[*] {m}")
     def ui_success(m): print(f"[+] {m}")

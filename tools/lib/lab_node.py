@@ -28,8 +28,8 @@ LIB_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
-from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error, pad_cjk, truncate_cjk
-from core.ui_menu import ui_select, ui_confirm, ui_form, select_target_hosts
+from ui.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error, pad_cjk, truncate_cjk
+from ui.ui_menu import ui_select, ui_confirm, ui_form, select_target_hosts
 from core.config import get_admin_user, get_ansible_user, get_cluster_targets, get_manifest_path, is_openlab
 from core.version import get_local_version
 from core.i18n import t
@@ -689,7 +689,7 @@ def interactive_menu():
             admin_usr = get_admin_user()
             ansible_usr = get_ansible_user()
             default_login_user = admin_usr if node_category == "desktop" else "root"
-            from core.ui_menu import ui_form
+            from ui.ui_menu import ui_form
             form_fields = [
                 {"key": "target_ip", "label": "目標節點 IP 位址", "value": "192.168.1.50"},
                 {"key": "ssh_port", "label": "SSH 連線埠號", "value": "22"},
@@ -724,7 +724,7 @@ def interactive_menu():
             input("\n按 Enter 鍵返回選單...")
 
         elif choice_idx == 3:
-            from core.ui_menu import select_target_hosts
+            from ui.ui_menu import select_target_hosts
             targets = select_target_hosts("請選擇欲解除管控與除役之節點", default_all=False)
             if targets:
                 for tgt in targets:

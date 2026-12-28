@@ -21,12 +21,12 @@ LIB_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
-from core.ui_theme import (
+from ui.ui_theme import (
     ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error,
     C_GREEN, C_RED, C_YELLOW, C_RESET
 )
-from core.ui_menu import ui_select, ui_confirm, ui_spinner
-from core.ui_curses import is_tui_supported, CursesTUI, run_tui
+from ui.ui_menu import ui_select, ui_confirm, ui_spinner
+from ui.ui_curses import is_tui_supported, CursesTUI, run_tui
 from core.gitea_api import gitea_dispatch, load_gitea_token
 from core.config import is_openlab
 from core.lockout import enforce_lockout_guard

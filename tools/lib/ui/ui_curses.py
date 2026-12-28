@@ -15,7 +15,7 @@ import traceback
 import unicodedata
 from typing import List, Dict, Callable, Any, Optional
 
-from .ui_theme import char_width, str_width
+from ui.ui_theme import char_width, str_width
 
 
 def slice_to_width(s: str, max_w: int) -> str:

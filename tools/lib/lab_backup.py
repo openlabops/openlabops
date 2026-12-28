@@ -16,8 +16,8 @@ LIB_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
-from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error
-from core.ui_menu import ui_select, ui_confirm
+from ui.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error
+from ui.ui_menu import ui_select, ui_confirm
 from core.config import get_cluster_prefix
 from core.version import get_local_version
 from core.gitea_api import gitea_dispatch
@@ -90,7 +90,7 @@ def run_full_backup_suite(source_host: str = None) -> bool:
 
 def trigger_selective_node_backup() -> bool:
     """透過階層選單與 Checklist 挑選節點並透過 Gitea Actions 派發組態採集與備份工作流 [AGENTS.md §3.9]"""
-    from core.ui_menu import select_target_hosts
+    from ui.ui_menu import select_target_hosts
     targets = select_target_hosts("請選擇欲備份組態檔案之目標節點", default_all=True)
     if not targets:
         ui_warn("未選取任何節點，取消備份。")

@@ -17,8 +17,8 @@ LIB_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
-from core.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error
-from core.ui_menu import ui_select, ui_confirm
+from ui.ui_theme import ui_header, ui_kv, ui_divider, ui_info, ui_success, ui_warn, ui_error
+from ui.ui_menu import ui_select, ui_confirm
 from core.gitea_api import gitea_dispatch
 from core.config import get_path, get_node_info_dir, get_cache_dir, TOOLS_ROOT
 from core.version import get_local_version

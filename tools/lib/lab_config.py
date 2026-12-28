@@ -33,7 +33,7 @@ except Exception:
     _CFG_GITEA_URL = "http://gitea.lab"
     _CFG_REPO_OWNER = "OpenLabOps"
 
-from core.ui_theme import C_BOLD, C_CYAN, C_DIM, C_GREEN, C_RED, C_RESET, C_YELLOW
+from ui.ui_theme import C_BOLD, C_CYAN, C_DIM, C_GREEN, C_RED, C_RESET, C_YELLOW
 
 DEFAULT_GITEA_URL = _CFG_GITEA_URL or "http://gitea.lab"
 REPO_OWNER = _CFG_REPO_OWNER or "OpenLabOps"

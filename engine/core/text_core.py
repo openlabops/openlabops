@@ -12,7 +12,7 @@ _LIB_DIR = str(Path(__file__).resolve().parent.parent.parent / "tools" / "lib")
 if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 
-from core.ui_theme import char_width, str_width, strip_ansi
+from ui.ui_theme import char_width, str_width, strip_ansi
 
 
 def slice_to_width(s: str, max_w: int) -> str:
