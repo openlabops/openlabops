@@ -18,8 +18,8 @@ OpenLabOps validates every release end-to-end against real Linux containers and 
 
 | Layer | Command / Entrypoint | Scope Verified |
 | :--- | :--- | :--- |
-| **1. Schema & Syntax** | `cue vet ./schema/...` & `ansible-playbook --syntax-check` | Layered `l0–l2` CUE contracts, network CIDRs, role/key invariants, all Ansible playbooks |
-| **2. Python Unit Tests** | `python3 -m unittest discover -s tests/unit` | `test_core_units.py` (L0/parser/i18n), `test_ops_modules.py` (L1), `test_api_l2.py` (L2 JSON), `test_ui_roles.py` (L3 RBAC) — verified in Docker (`sandbox-mock-debian`) |
+| **1. Schema & Syntax** | `cue vet ./schema/` & `cue vet -d '#NodesSnapshot' ./schema/ conf/nodes/current.json` & `ansible-playbook --syntax-check` | Layered `l0–l2` CUE contracts (`#EngineApiResponse`, `#PullOutput`, `#ExportOutput`, `#PushPullPolicy`, `kde_profile`), node snapshots, all Ansible playbooks |
+| **2. Python Unit Tests** | `python3 -m unittest discover -s tests/unit -t .` | `test_core_units.py`, `test_ops_modules.py`, `test_api_l2.py` (incl. Bearer/401/403/target_user checks), `test_ui_roles.py`, `test_pull_export.py` (incl. traversal/flag checks), `test_probe_ops.py`, `test_yaml_parser.py`, `test_tools_lib_smoke.py` |
 | **3. Multi-Distro Sandbox** | `lab-test --manual` / `lab-test --auto` | `mock-console`, `mock-gitea`, Act Runner, Arch/Debian/Alpine/Photon/Oracle containers |
 | **4. Dagger DinD E2E** | `lab-test --dagger` (`tests/e2e/test_dagger.py`) | Isolated DinD clean-slate Day-0 onboarding & fleet tool verification |
 | **5. SHA-256 DR Drill** | `lab-test --dr [target]` (`tests/sandbox/dr_drill.sh`) | Backup, simulated node wipe, `restore-node.yml` recovery, 100% SHA-256 parity |

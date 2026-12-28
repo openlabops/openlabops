@@ -15,17 +15,17 @@ OpenLabOps is a **Zero-Dependency Declarative Homelab Operations Framework** bui
 flowchart TB
     subgraph Layers["Four-Tier Code Architecture (L0 -> L3)"]
         L3["L3 Human UI Roles<br/>engine/ui/{node,console,admin,wiz}.py<br/>tools/lib/status_ui.py"]
-        L2["L2 Zero-UI Headless API / CLI<br/>engine/api/{cli,resp}.py (JSON + CUE)"]
+        L2["L2 Zero-UI Headless API / CLI<br/>engine/api/{cli,http,resp}.py (JSON + Bearer Auth + CUE)"]
         L1["L1 Orchestration / Business Logic<br/>engine/ops/{base,node,init,fed,ssh_pty,deploy,rotate,probe,sync}.py"]
         L0["L0 Atomic Core (Pure Stdlib)<br/>engine/core/*_core.py + tools/lib/core/*_core.py"]
         L3 --> L2 --> L1 --> L0
     end
 
     subgraph Federation["4-Repo GitOps Federation"]
-        OPS["openlab-operations<br/>Playbooks + Framework (ci-bot: RO)"]
-        WF["openlab-workflows<br/>CI/CD + Runner Dispatch"]
-        CFG["openlab-configs<br/>CMDB + Node Facts"]
-        SEC["openlab-secrets<br/>Public Keys + Encrypted Vault"]
+        OPS["openlab-operations<br/>Playbooks + Framework (ci-bot: 404 isolated)"]
+        WF["openlab-workflows<br/>CI/CD + Runner Dispatch (ci-bot: dispatch)"]
+        CFG["openlab-configs<br/>CMDB + Node Facts (ci-bot: 404 isolated)"]
+        SEC["openlab-secrets<br/>Public Keys + Encrypted Vault (ci-bot: 404 isolated)"]
     end
 
     subgraph Fleet["Managed Flat LAN Fleet (192.168.1.0/24)"]
@@ -50,17 +50,18 @@ openlabops/
 ├── engine/
 │   ├── core/                   # L0 pure atomic functions (classifier_core, compiler_core, onboard_core, text_core)
 │   ├── ops/                    # L1 orchestration modules (base, node, init, fed, ssh_pty, deploy, rotate, probe, sync)
-│   ├── api/                    # L2 zero-UI headless JSON API / CLI (resp, cli)
+│   ├── api/                    # L2 zero-UI headless JSON API / CLI / HTTP server (resp, cli, http)
 │   ├── ui/                     # L3 least-privilege role consoles & wizard UI (node, console, admin, wiz)
 │   └── *.py / bootstrap_probe.sh  # Compatible CLI facades (initialize, onboard, compiler, classifier, discover)
 ├── schema/
 │   ├── l0_atoms.cue            # L0 primitive validation types
 │   ├── l1_domain.cue           # L1 domain structures
-│   ├── l2_cli.cue              # L2 JSON API/CLI output contracts
-│   └── *.cue                   # Immutable SSOT contracts (invariants, network, roles, keys, nodes)
+│   ├── l2_cli.cue              # L2 JSON API/CLI/Pull/Export output contracts
+│   └── *.cue                   # Immutable SSOT contracts (invariants, network + #PushPullPolicy, roles incl. kde_profile, keys, nodes)
 ├── conf/                       # SSOT manifests & dynamic node classification (nodes/*.json)
-├── ansible/                    # Stateless playbooks, roles, group_vars, and custom fact modules
-├── tools/                      # Zero-dependency endpoint & operator CLI (bin/lab-* & lib/{core/*,status_ui.py})
+├── ansible/                    # 23 stateless playbooks, 7 roles (incl. kde_profile), group_vars, and custom fact modules
+├── scripts/                    # Installers (install.sh, install-pull-tool.sh with pinned full ansible==11.4.0)
+├── tools/                      # Zero-dependency endpoint & operator CLI (21 bin/lab-* & lib/{core/*,status_ui.py})
 ├── workflows/                  # Gitea Actions workflows & composite actions
 ├── templates/                  # Downstream federation templates (ansible, configs, workflows)
 ├── lang/                       # Multi-locale i18n dictionaries (en_US.json, zh_TW.json, ja_JP.json)
@@ -71,9 +72,9 @@ openlabops/
 
 | Layer | Modules | Contract |
 | :--- | :--- | :--- |
-| **L0 (Atomic Core)** | `engine/core/*_core.py`, `tools/lib/core/*_core.py` | Stateless pure functions. Zero file I/O, zero network, zero ANSI/UI coupling. |
+| **L0 (Atomic Core)** | `engine/core/*_core.py`, `tools/lib/core/{export_core,pull_core,status_core,upgrade_core,validators_core}.py` | Stateless pure functions. Zero file I/O, zero network, zero ANSI/UI coupling. |
 | **L1 (Orchestration)** | `engine/ops/{base,node,init,fed,ssh_pty,deploy,rotate,probe,sync}.py`, `tools/lib/core/lockout.py` | Business workflows composing L0. Returns structured dicts or raises exceptions; zero `argparse`, `sys.exit()`, or ANSI. |
-| **L2 (Headless API / CLI)** | `engine/api/{resp,cli}.py` | Zero-UI contract boundary for AI agents, CI workflows, and frontends. Emits pure JSON (`defaults`, `net-detect`, `push-subnets`, `preflight`, `node-decomm`, `lockout`, `nodes`, `fed-diff`). |
+| **L2 (Headless API / CLI)** | `engine/api/{resp,cli,http}.py` | Zero-UI contract boundary for AI agents, CI workflows, and frontends. Emits pure JSON (`defaults`, `net-detect`, `push-subnets`, `preflight`, `node-decomm`, `lockout`, `nodes`, `fed-diff`). `http.py` enforces Bearer auth, `Host` validation, `1 MiB` body cap, and `base_dir` scoping. |
 | **L3 (Human UI Roles)** | `engine/ui/{node,console,admin,wiz}.py`, `tools/lib/status_ui.py` | Least-privilege role entrypoints invoking L2 only: `node` (read-only base), `console` (`node + pull set`), `admin` (`node + full - pull set`). |
 
 See [Four-Tier Code Layering](./concepts/four-tier-layering.md) for the full module matrix and boundary rules.
@@ -95,10 +96,10 @@ See [Four-Tier Code Layering](./concepts/four-tier-layering.md) for the full mod
 
 | Repository | Contents | `ci-bot` Permission |
 | :--- | :--- | :--- |
-| **`openlab-operations`** | Ansible playbooks, roles, framework engine, CLI tools | **Read-Only** (physically barred from mutation) |
-| **`openlab-workflows`** | Gitea Actions workflows & composite actions | **Read / Dispatch** |
-| **`openlab-configs`** | CMDB `node-information/node_*.json`, package lists, Markdown node manuals | **Write Telemetry** |
-| **`openlab-secrets`** | Public keys, endpoint key registries, encrypted secrets | **Read Key Policies** |
+| **`openlab-operations`** | Ansible playbooks, roles, framework engine, CLI tools | **Isolated (`404`)** — accessed by Runner via `MASTER_TOKEN` only |
+| **`openlab-workflows`** | Gitea Actions workflows & composite actions | **Write / Dispatch** (`["write:repository", "read:organization"]`) |
+| **`openlab-configs`** | CMDB `node-information/node_*.json`, package lists, Markdown node manuals | **Isolated (`404`)** — written by Runner via `MASTER_TOKEN` only |
+| **`openlab-secrets`** | Public keys, endpoint key registries, encrypted secrets | **Isolated (`404`)** — read by Runner via `MASTER_TOKEN` only |
 
 ## 5. Zero-Dependency Framework & Gitea Act Runner Model
 
