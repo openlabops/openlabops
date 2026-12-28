@@ -31,7 +31,11 @@ def _get_allowed_root() -> Path:
     env_root = os.environ.get("LAB_API_ALLOWED_ROOT")
     if env_root:
         return Path(env_root).resolve()
-    return api_cli.OPS_DIR.parent.resolve()
+    parent = api_cli.OPS_DIR.parent.resolve()
+    # Avoid widening allowed root to filesystem root when mounted at /work, /app, etc.
+    if parent == Path(parent.anchor):
+        return api_cli.OPS_DIR.resolve()
+    return parent
 
 
 def _is_valid_host_header(host_header: Optional[str]) -> bool:
