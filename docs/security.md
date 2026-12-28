@@ -12,7 +12,13 @@ OpenLabOps enforces a zero-trust, zero-plaintext-credentials security model acro
 
 * **No Private Keys or Tokens in Git**: Plaintext SSH private keys (`*.key`, `id_*`) and API tokens are strictly forbidden in any repository.
 * **Native OpenSSH Integration**: Control tools delegate authentication to the workstation's `~/.ssh/`, `~/.ssh/config`, and active `ssh-agent`.
-* **Token Blast-Radius Isolation**: The Gitea Actions automation user (`ci-bot`) only has write permissions to `openlab-configs` telemetry—it cannot alter Ansible playbooks or framework code in `openlab-operations`.
+* **Token Blast-Radius Isolation**: The Gitea Actions automation user (`ci-bot`, `is_admin=False`) uses least-privilege scopes `["write:repository", "read:organization"]` (Gitea has no standalone `workflow` PAT scope) and belongs only to the `CI-Dispatchers` team (`openlab-workflows` only). It receives **`404`** on `openlab-secrets`, `openlab-operations`, and `openlab-configs`. Tokens are stored at `/usr/local/etc/openlab/.gitea_token` (`0600`) and legacy `~/.gitea_token` files are cleaned by `deploy-ops-tools.yml`.
+* **Workflow & API Hardening**:
+  * `.gitea/actions/checkout-federation` passes tokens via `git -c http.extraheader="Authorization: Basic ..."` (no tokens in Git URLs or `.git/config`, compatible with internal HTTP Gitea).
+  * `workflow_dispatch` inputs are validated with allowlist regexes (`Validate dispatch inputs`) before invoking Ansible.
+  * `run-ansible-playbook` enforces controlled host-key checking (`known_hosts` / `accept-new`) instead of hardcoding `ANSIBLE_HOST_KEY_CHECKING="False"`.
+  * The L2 HTTP JSON API (`engine/api/http.py`) enforces Bearer token auth, `Host` header validation (`127.0.0.1`/`localhost`/`[::1]`), `1 MiB` request body limit, and `fed-diff` `base_dir` path scoping.
+  * Pull/export tools (`lab-pull`, `lab-export`) reject playbook traversal (`..`/absolute paths), block Git flag injection (`--`), pass Ansible extra vars as JSON, and ignore symlinks/excluded subpaths during directory export.
 
 ## 2. Canonical Key Roles & Endpoint Keys
 
