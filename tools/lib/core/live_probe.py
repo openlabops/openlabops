@@ -5,6 +5,7 @@ OpenLabOps Live Cluster Probe Engine (Zero-Cache Real-Time Telemetry)
 並行活體探測全網節點之 authorized_keys (含各帳號與 Comment) 與系統套件即時待更新狀態。
 """
 
+import logging
 import os
 import sys
 import time
@@ -491,8 +492,8 @@ def _parse_authorized_keys_lines(raw_text: str, account: str = "root") -> list:
         fp = ""
         try:
             fp = "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(b64)).digest()).decode("ascii").rstrip("=")
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/live_probe.py", 494, _exc)
         keys.append({
             "account": account,
             "options": opts or "(無 IP 限制)",
@@ -737,10 +738,10 @@ def fast_tcp_alive_check(targets: list = None, timeout: float = 0.8) -> dict:
                     elif ln.startswith("port "):
                         try:
                             port = int(ln.split(" ", 1)[1].strip())
-                        except ValueError:
-                            pass
-        except Exception:
-            pass
+                        except ValueError as _exc:
+                            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/live_probe.py", 740, _exc)
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/live_probe.py", 742, _exc)
         try:
             with socket.create_connection((addr, port), timeout=timeout):
                 return name, True
@@ -788,8 +789,8 @@ def probe_all_cluster_nodes(max_workers: int = 12, debug: bool = False, on_node_
                         "use_sudo": (t_user != "root"),
                         "is_local": (hname in ("control-node", "control-node") or hip in ("127.0.0.1", "localhost")),
                     })
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/live_probe.py", 791, _exc)
 
     out_map = {}
     if targets:
@@ -801,7 +802,7 @@ def probe_all_cluster_nodes(max_workers: int = 12, debug: bool = False, on_node_
                     out_map[res["hostname"]] = res
                     if on_node_done is not None:
                         on_node_done(res)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/live_probe.py", 804, _exc)
     total_elapsed = time.time() - t_start
     return out_map, total_elapsed

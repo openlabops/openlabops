@@ -12,6 +12,7 @@ OpenLabOps 輕量 Git 倉庫遠端狀態追蹤與防呆守護工具 (lab-git-wat
 3. 安全自動拉取：僅在 mode=auto_pull 且工作區完全乾淨、無 ahead 時才執行 git pull --ff-only。
 """
 
+import logging
 import os
 import sys
 import json
@@ -67,8 +68,8 @@ def get_cache_file() -> Path:
         try:
             run_dir.mkdir(parents=True, exist_ok=True)
             return run_dir / "git-watch.json"
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_git_watch.py", 70, _exc)
     cache_dir = Path.home() / ".cache" / prefix
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir / "git-watch.json"
@@ -100,8 +101,8 @@ def discover_git_repos(explicit_paths: list = None) -> list:
                         })
                 if valid:
                     return valid
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_git_watch.py", 103, _exc)
 
     home = Path.home()
     candidates = [
@@ -177,8 +178,8 @@ def inspect_git_repo(
         br = _run_git(str(rp), ["rev-parse", "--abbrev-ref", "HEAD"], timeout=5)
         if br.returncode == 0 and br.stdout.strip():
             result["branch"] = br.stdout.strip()
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_git_watch.py", 180, _exc)
 
     try:
         st = _run_git(str(rp), ["status", "--porcelain"], timeout=5)
@@ -203,8 +204,8 @@ def inspect_git_repo(
             if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
                 result["ahead"] = int(parts[0])
                 result["behind"] = int(parts[1])
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_git_watch.py", 206, _exc)
 
     dirty_cnt = result["dirty_count"]
     ahead = result["ahead"]
@@ -294,8 +295,8 @@ def scan_all_repos(
                 tf.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
                 tmp_path = Path(tf.name)
             tmp_path.replace(cache_file)
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_git_watch.py", 297, _exc)
     return payload
 
 

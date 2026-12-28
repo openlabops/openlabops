@@ -5,6 +5,7 @@ OpenLabOps Tool: SSH Master & Host Key Sync Tool (~/.ssh/*.key)
 支援管理金鑰 (openlab, lab, git-openlab) 與端點公鑰同步。
 """
 
+import logging
 import os
 import sys
 import shutil
@@ -54,8 +55,8 @@ def fetch_remote_key_content(key_name: str) -> str:
             try:
                 with open(local_path, "r", encoding="utf-8") as f:
                     return f.read()
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/sync_ssh_keys.py", 57, _exc)
 
     return ""
 
@@ -68,8 +69,8 @@ def sync_ssh_keys(keys=None, check_only: bool = False, force: bool = False) -> b
     os.makedirs(SSH_DIR, mode=0o700, exist_ok=True)
     try:
         os.chmod(SSH_DIR, 0o700)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/sync_ssh_keys.py", 71, _exc)
 
     all_ok = True
     updated_count = 0
@@ -94,8 +95,8 @@ def sync_ssh_keys(keys=None, check_only: bool = False, force: bool = False) -> b
             try:
                 with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
                     existing_content = f.read()
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/sync_ssh_keys.py", 97, _exc)
 
         is_priv = key_name.endswith(".key")
         expected_perm = 0o600 if is_priv else 0o644
@@ -124,8 +125,8 @@ def sync_ssh_keys(keys=None, check_only: bool = False, force: bool = False) -> b
         except Exception:
             try:
                 os.unlink(tmp_path)
-            except OSError:
-                pass
+            except OSError as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/sync_ssh_keys.py", 127, _exc)
             raise
         ui_success(f"[{key_name}] ✨ 成功同步並部署至 {target_path} (權限: {oct(expected_perm)})")
         updated_count += 1

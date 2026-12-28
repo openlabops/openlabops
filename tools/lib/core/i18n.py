@@ -6,6 +6,7 @@ Zero External Dependencies: 100% Python Standard Library [INV-01].
 Loads localized strings from lang/{locale}.json.
 """
 
+import logging
 import os
 import json
 from pathlib import Path
@@ -67,8 +68,8 @@ def detect_system_locale():
                     return "ja_JP"
                 if txt.startswith("en"):
                     return "en_US"
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/i18n.py", 70, _exc)
 
     # 3. 工具宣告組態檔 (tools.config.json default_locale)
     for cfg_path in [
@@ -93,8 +94,8 @@ def detect_system_locale():
                         return "ja_JP"
                     if loc.startswith("en"):
                         return "en_US"
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/i18n.py", 96, _exc)
 
     # 4. 站點宣告清單 (conf/openlab.manifest.yml 或 conf/openlab.manifest.yml)
     manifest_candidates = [
@@ -119,8 +120,8 @@ def detect_system_locale():
                             return "ja_JP"
                         if val.startswith("en"):
                             return "en_US"
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/i18n.py", 122, _exc)
 
     # 5. 回退至作業系統通用環境變數 (LC_ALL, LANG)
     for env in ("LC_ALL", "LANG"):
@@ -191,8 +192,8 @@ def load_translations(locale: str):
             data = json.loads(lang_file.read_text(encoding="utf-8"))
             _translations_cache[locale] = data
             return data
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/core/i18n.py", 194, _exc)
 
     _translations_cache[locale] = {}
     return {}

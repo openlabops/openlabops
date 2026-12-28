@@ -8,6 +8,7 @@ OpenLabOps Cluster Management Console (lab-tools)
 - lab-backup: 叢集備份、Gateway 備份與共用組態全網廣播 (Family Deploy)
 """
 
+import logging
 import os
 import sys
 import platform
@@ -109,10 +110,10 @@ def run_local_connectivity_test() -> bool:
                     elif line.startswith("port "):
                         try:
                             resolved_port = int(line.split(" ", 1)[1].strip())
-                        except ValueError:
-                            pass
-        except Exception:
-            pass
+                        except ValueError as _exc:
+                            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_tools.py", 112, _exc)
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_tools.py", 114, _exc)
 
         app_type = n.get("appliance_type", "none")
         login_user = target_user
@@ -553,8 +554,8 @@ def launch_curses_tui():
             inspect_id = input("🔍 請輸入欲查看錯誤診斷與日誌反饋的 Run ID (按 Enter 返回): ").strip()
             if inspect_id and inspect_id.isdigit():
                 display_run_error_feedback(int(inspect_id))
-        except (KeyboardInterrupt, EOFError):
-            pass
+        except (KeyboardInterrupt, EOFError) as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_tools.py", 556, _exc)
 
     def _act_self_update():
         from sync_ops_tools import update_tools_from_gitea
@@ -722,8 +723,8 @@ def linear_interactive_menu():
                 inspect_id = input("🔍 請輸入欲查看錯誤診斷與日誌反饋的 Run ID (按 Enter 返回): ").strip()
                 if inspect_id and inspect_id.isdigit():
                     display_run_error_feedback(int(inspect_id))
-            except (KeyboardInterrupt, EOFError):
-                pass
+            except (KeyboardInterrupt, EOFError) as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_tools.py", 725, _exc)
 
     elif choice_idx == 11:
         from sync_ops_tools import update_tools_from_gitea

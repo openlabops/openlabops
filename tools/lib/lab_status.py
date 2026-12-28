@@ -9,6 +9,7 @@ OpenLabOps Cluster Status Dashboard (lab-status)
 4. 全網各節點即時套件與系統更新現況 (各主機待更新數量與套件摘要)
 """
 
+import logging
 import os
 import sys
 import json
@@ -108,8 +109,8 @@ def get_key_meta(key_path: str) -> tuple:
             if comment == "no comment":
                 comment = ""
             return fp, comment, ktype
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_status.py", 111, _exc)
     return "", "", ""
 
 
@@ -125,15 +126,15 @@ def parse_key_age_from_comment(comment: str, key_path: str = "") -> dict:
     if m:
         try:
             created_dt = datetime.strptime(m.group(1), "%Y%m%d%H%M")
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_status.py", 128, _exc)
 
     if not created_dt and key_path and os.path.exists(key_path):
         try:
             mtime = os.path.getmtime(key_path)
             created_dt = datetime.fromtimestamp(mtime)
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_status.py", 135, _exc)
 
     if not created_dt:
         return {
@@ -409,8 +410,8 @@ def load_ssot_secrets_keys() -> dict:
                 parts = f.read().strip().split()
                 if len(parts) >= 2:
                     b64 = parts[1]
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_status.py", 412, _exc)
 
         policy = KEY_POLICY.get(kname, {"role": "受控公鑰", "allowed_accounts": ["labadmin", "root", "opc"]})
         ssot_keys[fp] = {
@@ -620,15 +621,15 @@ def collect_sync_drift_warnings(live_nodes_map: dict) -> dict:
         if raw_status:
             st_data = json.loads(raw_status)
             expected_token_sha = st_data.get("current_token_sha", "")
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_status.py", 623, _exc)
     if not expected_token_sha:
         try:
             tok = load_gitea_token()
             if tok:
                 expected_token_sha = hashlib.sha256(tok.encode("utf-8")).hexdigest()[:12]
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_status.py", 630, _exc)
 
     ssh_drift = []
     token_drift = []

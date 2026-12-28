@@ -10,6 +10,7 @@ OpenLabOps Cluster Management Console (lab-node)
 5. 提交節點審計事實至 Gitea (openlab-configs) 並觸發 Ansible 納管
 """
 
+import logging
 import os
 import sys
 import json
@@ -84,8 +85,8 @@ def get_current_snapshot() -> list:
                     data = json.loads(nf.read_text(encoding="utf-8"))
                     if isinstance(data, dict):
                         nodes.append(data)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 87, _exc)
             return nodes
 
     # 2. 備援：自快照路徑載入
@@ -95,8 +96,8 @@ def get_current_snapshot() -> list:
                 data = json.loads(p.read_text(encoding="utf-8"))
                 if isinstance(data, list):
                     return data
-            except Exception:
-                pass
+            except Exception as _exc:
+                logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 98, _exc)
     return []
 
 
@@ -107,8 +108,8 @@ def save_current_snapshot(nodes: list):
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json_str, encoding="utf-8")
-        except PermissionError:
-            pass
+        except PermissionError as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 110, _exc)
 
 
 def fetch_nodes_snapshot() -> dict:
@@ -208,16 +209,16 @@ def _resolve_target_ip(hname: str, host_val: str, is_local: bool = False) -> str
             resolved = socket.gethostbyname(hname)
             if ipv4_re.match(resolved) and not resolved.startswith("127."):
                 return resolved
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 211, _exc)
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                 s.connect(("192.168.1.1", 80))
                 local_ip = s.getsockname()[0]
                 if ipv4_re.match(local_ip):
                     return local_ip
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 219, _exc)
         return "127.0.0.1"
 
     for cand in (host_val, hname):
@@ -227,8 +228,8 @@ def _resolve_target_ip(hname: str, host_val: str, is_local: bool = False) -> str
             resolved = socket.gethostbyname(cand)
             if ipv4_re.match(resolved):
                 return resolved
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 230, _exc)
 
     # 嘗試從 ~/.ssh/config 查 HostName
     ssh_cfg = Path.home() / ".ssh" / "config"
@@ -248,8 +249,8 @@ def _resolve_target_ip(hname: str, host_val: str, is_local: bool = False) -> str
                     hn = line.split(None, 1)[1].strip()
                     if ipv4_re.match(hn):
                         return hn
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 251, _exc)
 
     # 嘗試從 manifest 查表
     manifest_path = get_manifest_path()
@@ -262,8 +263,8 @@ def _resolve_target_ip(hname: str, host_val: str, is_local: bool = False) -> str
                     mip = str(m.get("ip", "")).strip()
                     if ipv4_re.match(mip):
                         return mip
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 265, _exc)
 
     return ""
 
@@ -574,8 +575,8 @@ def run_node_onboarding(
             },
             wait=True,
         )
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 577, _exc)
 
     cat = node_fact.get("node_category", "server")
     is_imm = node_fact.get("is_immutable", False)
@@ -755,8 +756,8 @@ def main():
             if is_bsd_tui_supported():
                 run_lab_node_tui()
                 return
-        except ImportError:
-            pass
+        except ImportError as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_node.py", 758, _exc)
 
     # 兼容母體 engine/onboard.py 旗標 (--manifest, --host, --remove, --classify, --non-interactive, --onboard)
     onboard_flags = {"--manifest", "--host", "--remove", "--classify", "--non-interactive", "--onboard", "onboard"}

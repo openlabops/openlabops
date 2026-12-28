@@ -19,6 +19,7 @@ Operational Architecture:
    local /etc/{prefix}/last_synced_commit without generating new key pairs.
 """
 
+import logging
 import os
 import sys
 import time
@@ -62,8 +63,8 @@ def get_last_synced_commit() -> str:
             content = commit_file.read_text(encoding="utf-8").strip()
             if content:
                 return content
-        except Exception:
-            pass
+        except Exception as _exc:
+            logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_boot_sync.py", 65, _exc)
     return ""
 
 
@@ -148,8 +149,8 @@ def clear_lockout() -> None:
     stamp_file = get_sync_stamp_file()
     try:
         stamp_file.unlink(missing_ok=True)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_boot_sync.py", 151, _exc)
 
 
 def get_local_token_sha() -> str:
@@ -159,8 +160,8 @@ def get_local_token_sha() -> str:
         tok = load_gitea_token()
         if tok:
             return hashlib.sha256(tok.strip().encode("utf-8")).hexdigest()[:12]
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_boot_sync.py", 162, _exc)
     return ""
 
 
@@ -172,8 +173,8 @@ def get_remote_expected_token_sha() -> str:
         if raw:
             data = json.loads(raw)
             return str(data.get("current_token_sha", "")).strip()
-    except Exception:
-        pass
+    except Exception as _exc:
+        logging.getLogger(__name__).debug("Ignored %s at %s:%d: %s", type(_exc).__name__, "tools/lib/lab_boot_sync.py", 175, _exc)
     return ""
 
 
