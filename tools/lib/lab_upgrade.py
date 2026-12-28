@@ -157,8 +157,8 @@ def worker_upgrade_node(state: NodeUpgradeState):
                     summary = extract_stage_summary(clean)
                     if summary:
                         state.stage = summary
-                except Exception:
-                    pass
+                except Exception as exc:
+                    state.stage = f"Stage parse error: {exc}"
 
             proc.wait()
             state.end_time = time.time()
@@ -499,8 +499,8 @@ def upgrade_cluster(target_hosts: list = None, force: bool = False, serial: bool
                 from core.gitea_api import gitea_dispatch
                 dispatch_target = ",".join(target_hosts) if target_hosts else "all"
                 gitea_dispatch("deploy-ops-tools.yml", {"ref": "main", "inputs": {"target_hosts": dispatch_target}})
-    except Exception:
-        pass
+    except Exception as exc:
+        ui_warn(f"Toolchain version check/sync failed: {exc}")
 
 
 def main():
