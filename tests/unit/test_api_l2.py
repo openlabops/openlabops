@@ -92,6 +92,33 @@ class TestApiL2(unittest.TestCase):
         self.assertEqual(data["action"], "nodes")
         self.assertIsInstance(data["data"], dict)
 
+    def test_http_dispatch_routes(self):
+        from engine.api import http as api_http
+
+        code, health = api_http.dispatch_http_request("GET", "/health")
+        self.assertEqual(code, 200)
+        self.assertTrue(health["ok"])
+
+        code, defs = api_http.dispatch_http_request("GET", "/api/v1/defaults")
+        self.assertEqual(code, 200)
+        self.assertEqual(defs["action"], "defaults")
+
+        code, deny = api_http.dispatch_http_request("GET", "/api/v1/node-decomm")
+        self.assertEqual(code, 405)
+        self.assertEqual(deny["error"]["code"], "METHOD_NOT_ALLOWED")
+
+        code, ok_dry = api_http.dispatch_http_request(
+            "POST",
+            "/api/v1/node-decomm",
+            body={"node": "srv1", "dry_run": True},
+        )
+        self.assertEqual(code, 200)
+        self.assertTrue(ok_dry["data"]["dry_run"])
+
+        code, nf = api_http.dispatch_http_request("GET", "/api/v1/unknown")
+        self.assertEqual(code, 404)
+        self.assertEqual(nf["error"]["code"], "UNKNOWN_ACTION")
+
 
 if __name__ == "__main__":
     unittest.main()

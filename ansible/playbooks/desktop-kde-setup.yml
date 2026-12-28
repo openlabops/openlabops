@@ -1,0 +1,9 @@
+---
+# Symmetric Push/Pull Desktop KDE Profile Playbook
+# - Pull mode: lab-pull --repo <url> --playbook ansible/playbooks/desktop-kde-setup.yml
+# - Push mode: ansible-playbook -i hosts.yml ansible/playbooks/desktop-kde-setup.yml
+- name: Converge KDE Plasma desktop profile
+  hosts: "{{ target_hosts | default('localhost') }}"
+  become: true
+  roles:
+    - role: ../roles/kde_profile

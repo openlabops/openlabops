@@ -2,6 +2,23 @@
 
 All notable changes to OpenLabOps will be documented in this file.
 
+## [1.2.0] - 2026-12-28
+
+### Added & Changed
+- **Strict L0 / L1 / L2 / L3 Four-Tier Layering**:
+  - **L0 (`engine/core/*_core.py`, `tools/lib/core/*_core.py`)**: Pure stateless atomic modules including `classifier_core.py` (`OS_FAMILY_SIGNATURES`), `compiler_core.py`, `onboard_core.py`, `text_core.py`, `status_core.py` (zero ANSI), `upgrade_core.py` (`build_remote_upgrade_command`), `validators_core.py` (`compute_git_blob_sha`), and `export_core.py`.
+  - **L1 (`engine/ops/`)**: 9 pure orchestration modules (`base`, `node`, `init`, `fed`, `ssh_pty`, `deploy`, `rotate`, `probe`, `sync`) with zero ANSI, zero UI, and zero `argparse`.
+  - **L2 (`engine/api/`)**: Zero-UI headless JSON API (`resp.py`, `cli.py` with 8 subcommands) plus zero-dependency stdlib HTTP JSON server (`http.py`: `/health`, `/api/v1/<action>`).
+  - **L3 (`engine/ui/`, `tools/lib/status_ui.py`)**: Least-privilege role consoles (`node`, `console`, `admin`) invoking L2 only, plus shared `wiz.py`.
+- **Symmetric Pull Mode & KDE Profile**:
+  - Added `tools/lib/lab_pull.py` (sparse-checkout `--depth 1 --filter=blob:none` + isolated venv + `synced_ok`), `tools/lib/lab_export.py` (allowlisted config export), `ansible/roles/kde_profile/`, and `ansible/playbooks/desktop-kde-setup.yml`.
+- **Schema & Verification**:
+  - Added layered CUE schemas (`schema/l0_atoms.cue`, `schema/l1_domain.cue`, `schema/l2_cli.cue`) and unit test suites (`test_ops_modules.py`, `test_api_l2.py`, `test_ui_roles.py`, `test_pull_export.py`) — 77/77 passing under Docker (`sandbox-mock-debian`).
+
+### Fixed
+- Fixed Python 3.11 eager-annotation imports (`Path`, `Any`, `Dict`) in `engine/ui/wiz.py` and `engine/ops/fed.py`.
+- Fixed `is_openlab_mode()` in distilled `engine/ops/base.py` so repo-directory-independent detection works cleanly in Docker/CI.
+
 ## [1.0.4] - 2026-11-26
 
 ### Fixed

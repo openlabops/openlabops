@@ -1,0 +1,14 @@
+---
+# Default variables for kde_profile role (Push & Pull shared)
+kde_target_user: "{{ target_user | default(ansible_user | default('labadmin')) }}"
+kde_packages: []
+kde_flatpak_packages: []
+kde_kwriteconfig_entries: []
+# Example:
+# kde_kwriteconfig_entries:
+#   - file: kdeglobals
+#     group: General
+#     key: ColorScheme
+#     value: BreezeDark
+kde_assets_src_dir: ""
+kde_layout_script_path: ""

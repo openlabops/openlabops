@@ -1,0 +1,50 @@
+---
+# kde_profile role: system tasks run as root; user KDE tasks switch via become_user.
+
+- name: Install KDE desktop packages via pacman (Arch Linux)
+  community.general.pacman:
+    name: "{{ kde_packages }}"
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'Archlinux'
+    - kde_packages | length > 0
+
+- name: Install optional Flatpak packages
+  ansible.builtin.command:
+    cmd: "flatpak install --noninteractive -y flathub {{ item }}"
+  loop: "{{ kde_flatpak_packages }}"
+  changed_when: false
+  when: kde_flatpak_packages | length > 0
+
+- name: Apply declarative KDE settings via kwriteconfig6
+  ansible.builtin.command:
+    cmd: >-
+      kwriteconfig6
+      --file {{ item.file }}
+      --group {{ item.group }}
+      --key {{ item.key }}
+      {{ item.value }}
+  become: true
+  become_user: "{{ kde_target_user }}"
+  loop: "{{ kde_kwriteconfig_entries }}"
+  changed_when: false
+  when: kde_kwriteconfig_entries | length > 0
+
+- name: Sync KDE user theme and Konsole assets
+  ansible.builtin.copy:
+    src: "{{ kde_assets_src_dir }}/"
+    dest: "/home/{{ kde_target_user }}/.local/share/"
+    mode: "0644"
+  become: true
+  become_user: "{{ kde_target_user }}"
+  when: kde_assets_src_dir | length > 0
+
+- name: Apply resolution-independent Plasma JS layout script
+  ansible.builtin.shell: |
+    set -euo pipefail
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus" \
+      qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat {{ kde_layout_script_path | quote }})"
+  become: true
+  become_user: "{{ kde_target_user }}"
+  changed_when: false
+  when: kde_layout_script_path | length > 0
