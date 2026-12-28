@@ -34,23 +34,62 @@ def _strip_inline_comment(s: str) -> str:
     return s.strip()
 
 
+def _split_flow_items(inner: str) -> List[str]:
+    """Quote-aware splitter for YAML flow-style list items."""
+    items: List[str] = []
+    buf: List[str] = []
+    in_sq = False
+    in_dq = False
+    escaped = False
+    for ch in inner:
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            continue
+        if ch == "\\" and in_dq:
+            buf.append(ch)
+            escaped = True
+            continue
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+            buf.append(ch)
+        elif ch == '"' and not in_sq:
+            in_dq = not in_dq
+            buf.append(ch)
+        elif ch == "," and not in_sq and not in_dq:
+            tok = "".join(buf).strip()
+            if tok:
+                items.append(tok)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        items.append(tail)
+    return items
+
+
 def parse_scalar(val_str: str) -> Any:
-    """將 YAML 純量或行內列表字串轉換為對應之 Python 型別"""
+    """Convert YAML scalar or flow list string into corresponding Python type."""
     s = _strip_inline_comment(val_str)
     if not s:
         return ""
-    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
-        return s[1:-1]
+    if s.startswith('"') and s.endswith('"') and len(s) >= 2:
+        return s[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    if s.startswith("'") and s.endswith("'") and len(s) >= 2:
+        return s[1:-1].replace("''", "'")
     if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        if not inner:
+            return []
         try:
-            return json.loads(s.replace("'", '"'))
-        except Exception:
-            inner = s[1:-1].strip()
-            return [x.strip().strip('"\'') for x in inner.split(",") if x.strip()] if inner else []
+            return json.loads(s)
+        except ValueError:
+            return [parse_scalar(x) for x in _split_flow_items(inner)]
     if s.startswith("{") and s.endswith("}"):
         try:
-            return json.loads(s.replace("'", '"'))
-        except Exception:
+            return json.loads(s)
+        except ValueError:
             return {}
     low = s.lower()
     if low == "true":
@@ -61,6 +100,11 @@ def parse_scalar(val_str: str) -> Any:
         return None
     if s.isdigit() or (s.startswith("-") and s[1:].isdigit()):
         return int(s)
+    try:
+        if "." in s and not s.startswith(".") and not s.endswith("."):
+            return float(s)
+    except ValueError:
+        pass
     return s
 
 

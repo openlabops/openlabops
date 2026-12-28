@@ -31,11 +31,12 @@ elif (REPO_ROOT.parent / "openlab-configs").exists():
 
 # Inline lightweight pure standard-library audit probe (Runs on target node)
 INLINE_AUDIT_PROBE = r"""
-import os, sys, json, socket, subprocess
+import os, sys, json, shlex, socket, subprocess
 
 def run_cmd(c):
     try:
-        return subprocess.run(c, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5).stdout.strip()
+        argv = shlex.split(c) if isinstance(c, str) else list(c)
+        return subprocess.run(argv, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5).stdout.strip()
     except Exception:
         return ""
 

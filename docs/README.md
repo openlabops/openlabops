@@ -29,6 +29,7 @@ This documentation hub is divided into two main sections:
 * [CLI Tools Architecture Guide](architecture/tools-architecture.md)
 * [Package Information Management Specification](architecture/package-information-spec.md)
 * [Node Onboarding & Ingestion Specification](architecture/node-onboarding-and-ingestion-spec.md)
+* [L2 Headless API / CLI Contract Layer](code/api-cli.md)
 
 ### 2. Security, SSH Keys & Secrets (`security/`)
 * [SSH Keys & Secure Connectivity Specification (SSOT)](security/ssh-keys-spec.md)
