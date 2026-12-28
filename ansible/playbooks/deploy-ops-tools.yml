@@ -213,6 +213,8 @@
         - "{{ tools_install_dir }}/.gitea_token"
         - "/home/{{ ansible_user | default('ansible') }}/.gitea_token"
         - "/usr/home/{{ ansible_user | default('ansible') }}/.gitea_token"
+        - "/home/{{ target_account | default('labadmin') }}/.gitea_token"
+        - "/usr/home/{{ target_account | default('labadmin') }}/.gitea_token"
       when: (effective_gitea_token | default('')) != ''
       failed_when: false
 
