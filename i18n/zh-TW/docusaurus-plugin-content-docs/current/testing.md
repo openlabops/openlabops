@@ -18,8 +18,8 @@ OpenLabOps 拒絕僅以 Mock 假資料通過測試，所有發行版本皆必須
 
 | 層級 | 指令 / 入口 | 驗證範圍 |
 | :--- | :--- | :--- |
-| **1. 規格與語法** | `cue vet ./schema/` 與 `ansible-playbook --syntax-check` | 網段 CIDR、角色與金鑰不變量、全數 Ansible 劇本語法 |
-| **2. Python 單元測試** | `python3 -m unittest discover -s tests/unit` | 內建 YAML 解析器、多語系完整性、`classifier.py`、SemVer 與注入防護 |
+| **1. 規格與語法** | `cue vet ./schema/...` 與 `ansible-playbook --syntax-check` | 分層 `l0–l2` CUE 契約、網段 CIDR、角色與金鑰不變量、全數 Ansible 劇本語法 |
+| **2. Python 單元測試** | `python3 -m unittest discover -s tests/unit` | `test_core_units.py`（L0/解析/i18n）、`test_ops_modules.py`（L1）、`test_api_l2.py`（L2 JSON）、`test_ui_roles.py`（L3 權限）— 並於 Docker（`sandbox-mock-debian`）實測 |
 | **3. 多發行版沙箱** | `lab-test --manual` / `lab-test --auto` | `mock-console`、`mock-gitea`、Act Runner 與 Arch/Debian/Alpine/Photon/Oracle 容器 |
 | **4. Dagger DinD E2E** | `lab-test --dagger`（`tests/e2e/test_dagger.py`） | 隔離 DinD 環境下之 Day-0 全新納管與工具鏈端到端驗收 |
 | **5. SHA-256 災難演練** | `lab-test --dr [target]`（`tests/sandbox/dr_drill.sh`） | 備份、模擬節點毀損、`restore-node.yml` 還原與 100% SHA-256 校驗 |

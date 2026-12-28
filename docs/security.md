@@ -21,46 +21,50 @@ Internal framework code and playbooks never hardcode key filenames. Instead, the
 | Role | Purpose | Typical Identity | Rotation Command |
 | :--- | :--- | :--- | :--- |
 | **`ansible`** | Stateless automation key used by Gitea Act Runner and Ansible playbooks | `ansible.key` | `lab-ssh --rotate-ansible` |
-| **`user`** | Interactive administrator login key for human operators | `admin.key` | Managed via `~/.ssh/` |
-| **`git`** | SSH deploy/fetch key for GitOps repository synchronization | `git-openlab.key` | `lab-ssh --rotate-git` |
+| **`user`** | Interactive administrator login key for human operators | `id_user.key` | Managed via `~/.ssh/` |
+| **`git`** | SSH deploy/fetch key for GitOps repository synchronization | `git.key` | `lab-ssh --rotate-git` |
 
 ### Per-Endpoint Workstation Key Lifecycle
 * **Provision (`generate-host-ssh-key -H <hostname>`)**: Generates a dedicated Ed25519 keypair (`<hostname>.key`) on the endpoint, registers the public key in `openlab-secrets`, and dispatches `ansible/playbooks/deploy-endpoint-key.yml` via Gitea Actions.
 * **Revoke (`revoke-host-ssh-key -H <hostname>`)**: Immediately purges the endpoint's public key from `authorized_keys` across the entire managed fleet via `ansible/playbooks/revoke-host-key.yml` and removes it from `openlab-secrets` (unless `--keep-secrets` is passed).
 
-## 3. Three-Phase Zero-Downtime Key Rotation
+## 3. Persistence-First Zero-Downtime Key Rotation
 
-To prevent locking out the control plane during key rotation (`lab-ssh --rotate-ansible` / `--rotate-all`), Ansible executes a strict three-stage sequence (`ansible/roles/ssh_keys/tasks/rotate_stage1_add.yml`, `rotate_stage2_verify.yml`, `rotate_stage3_remove.yml`):
+To prevent locking out the control plane during key rotation (`lab-ssh --rotate-ansible` / `--rotate-all`), Gitea Actions workflows execute a strict persistence-first sequence (`ansible/playbooks/rotate-ansible-keys.yml` and `ansible/roles/ssh_keys/tasks/rotate_stage1_add.yml`, `rotate_stage2_verify.yml`, `rotate_stage3_remove.yml`):
 
 ```mermaid
 sequenceDiagram
     participant C as Control Station / Runner
+    participant S as openlab-secrets
     participant N as Managed Nodes
     Note over C,N: Stage 1 - Dual-Key Coexistence
-    C->>N: Append new public key to authorized_keys (old key remains active)
+    C->>N: Append new public key (YYYYMMDDHHMM) to authorized_keys
     Note over C,N: Stage 2 - Connectivity Verification
     C->>N: Test SSH handshake using the new private key
-    Note over C,N: Stage 3 - Old Key Revocation
-    C->>N: Remove deprecated public key only after Stage 2 succeeds
+    Note over C,S: Stage 3 - Persist Before Removal
+    C->>S: Commit and push new keypair to openlab-secrets
+    Note over C,N: Stage 4 - Old Key Revocation
+    C->>N: Remove deprecated public key only after Stage 2 & 3 succeed
 ```
 
-If Stage 2 fails on any node, Stage 3 is aborted immediately so administrative access is never lost.
+Because the new keypair is committed and pushed to `openlab-secrets` **before** removing the old public key, even a runner crash mid-rotation never causes permanent SSH lockout.
 
 ## 4. SSH Hardening, IP Pinning & Backdoor Auditing
 
 * **Source IP Pinning**: Playbooks preserve `from="..."` restrictions on `authorized_keys` entries for automation keys.
 * **SSHD & 2FA Baseline**: `ansible/roles/baseline/tasks/sshd.yml` and `sshd_2fa.yml` (dispatched via `harden-ssh-2fa.yml`) enforce key-only authentication, disable root password login, and configure optional 2FA.
-* **Live Backdoor Detection (`lab-status -a`)**: Audits `authorized_keys` across every managed node and compares live SHA-256 fingerprints against known keys in `conf/openlab.manifest.yml` and `openlab-secrets`, flagging unauthorized keys immediately.
+* **Live Backdoor Detection (`lab-status -a`)**: Audits `authorized_keys` across every managed node and compares live SHA-256 fingerprints against known keys in `conf/openlab.manifest.yml` and `openlab-secrets`, flagging unauthorized (`ROGUE`) keys immediately (never downgrading unknown keys by untrusted comments).
+* **Stale Key Cleanup (`clean-authorized-keys`)**: Supports dry-run audit (`--check`) and enforced cleanup (`--apply`, or via `lab-ssh --clean-auth-keys`) with `@keep` pinning protection and non-empty whitelist guards.
 
 ## 5. Boot Public Key Sync & Lockout Guard (`lab-boot-sync`)
 
-On managed `dev` and `desktop` endpoints, `lab-boot-sync` prevents stale-key lockouts after offline periods or key rotations:
+On intermittent `desktop` / `endpoint` hosts (`always_online: false`), `lab-boot-sync` prevents stale-key lockouts after offline periods or key rotations. Always-online `dev` control stations (`always_online: true`) are explicitly exempted from lockout blocking:
 
 ```mermaid
 flowchart LR
     B["Endpoint Boot / Session Start"] --> C{"lab-boot-sync --check<br/>Local SHA == Remote openlab-secrets SHA?"}
     C -->|"Match"| U["Write /run/openlab/synced_ok<br/>Unlock Session"]
-    C -->|"Mismatch / Stale"| D["Dispatch Gitea Actions<br/>deploy-endpoint-key.yml"]
+    C -->|"Mismatch / Stale"| D["Dispatch Gitea Actions<br/>deploy-ssh-keys.yml"]
     D --> W["lab-boot-sync --wait<br/>Poll Convergence"]
     W -->|"Success"| U
     W -->|"Timeout"| L["Keep Lockout Guard Active<br/>Alert Operator"]

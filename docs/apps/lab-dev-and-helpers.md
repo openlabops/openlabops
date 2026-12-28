@@ -28,14 +28,16 @@ Unified sandbox & acceptance test orchestrator.
 
 ```bash
 lab-test [-m | --manual] [-a | --auto] [-g | --dagger] [--dr [TARGET]]
-         [--kvm [PERSONA]] [-s | --status] [-r | --reset] [-d | --down]
-         [-G {standalone,dind,external,local}] [--lang {zh_TW,en_US,ja_JP}]
+         [-s | --status] [-r | --reset] [-d | --down]
+         [-G | --gitea-mode {standalone,dind,external,local}]
+         [--gitea-url URL] [--lang {zh_TW,en_US,ja_JP}]
 ```
 
 * `-m, --manual`: Starts `mock-console`, `mock-gitea`, and multi-distro containers, then attaches an interactive shell inside `mock-console`.
 * `-a, --auto`: Full unattended E2E acceptance (boot → onboard → tool checks → DR drill → teardown).
 * `-g, --dagger`: Executes the Dagger DinD verification pipeline (`tests/e2e/test_dagger.py`).
 * `--dr [TARGET]`: Runs the SHA-256 disaster recovery drill (`tests/sandbox/dr_drill.sh`).
+* `-G, --gitea-mode`: Selects Gitea mode (`standalone`, `dind`, `external`, `local`). Use `--gitea-url URL` with `external`.
 
 ---
 
@@ -51,6 +53,8 @@ Built-in terminal manual viewer for any `lab-*` command (`lab-man status`, `lab-
 
 | Script | Engine | Purpose |
 | :--- | :--- | :--- |
+| **`lab-git-watch`** | `tools/lib/lab_git_watch.py` | Lightweight `GIT_OPTIONAL_LOCKS=0` watcher with dirty/ahead `HOLD` safeguard (`--pull`, `--fetch-only`, `--json`, `-q`). |
+| **`clean-authorized-keys`** | `tools/lib/clean_authorized_keys.py` | Audits and purges stale/unauthorized `authorized_keys` across nodes (`-t`, `-c`, `--apply`, `-y`). |
 | **`sync-ops-tools`** | `tools/lib/sync_ops_tools.py` | Checks version and deploys/updates `openlabops` CLI tools across target nodes (`-c`, `-f`, `-l`). |
 | **`sync-ssh-config`** | `tools/lib/sync_ssh_config.py` | Renders and synchronizes standardized `~/.ssh/config` host aliases (`-p openlab \| endpoint`). |
 | **`sync-ssh-keys`** | `tools/lib/sync_ssh_keys.py` | Deploys and fixes permissions on managed SSH keys via Gitea Runner (`-n`, `-u`, `-k`). |

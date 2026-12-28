@@ -1,0 +1,58 @@
+{
+  "link.title.Wiki": {
+    "message": "Wiki ドキュメント",
+    "description": "The title of the footer links column with title=Wiki"
+  },
+  "link.title.CLI Reference": {
+    "message": "CLI リファレンス",
+    "description": "The title of the footer links column with title=CLI Reference"
+  },
+  "link.title.Community": {
+    "message": "コミュニティ",
+    "description": "The title of the footer links column with title=Community"
+  },
+  "link.item.label.Overview": {
+    "message": "概要",
+    "description": "Footer link label Overview"
+  },
+  "link.item.label.Architecture": {
+    "message": "アーキテクチャ",
+    "description": "Footer link label Architecture"
+  },
+  "link.item.label.Security Policy": {
+    "message": "セキュリティポリシー",
+    "description": "Footer link label Security Policy"
+  },
+  "link.item.label.Testing & Sandbox": {
+    "message": "テストとサンドボックス",
+    "description": "Footer link label Testing & Sandbox"
+  },
+  "link.item.label.Day-0 Initialization (lab-init)": {
+    "message": "Day-0 初期化 (lab-init)",
+    "description": "Footer link label lab-init"
+  },
+  "link.item.label.Node Onboarding & Discovery": {
+    "message": "ノード登録と探索",
+    "description": "Footer link label lab-node"
+  },
+  "link.item.label.Health & SSH Lifecycle": {
+    "message": "ヘルスチェックと SSH 管理",
+    "description": "Footer link label lab-status-and-ssh"
+  },
+  "link.item.label.Fleet Setup & Helpers": {
+    "message": "フリート構築とヘルパー",
+    "description": "Footer link label lab-fleet-ops"
+  },
+  "link.item.label.GitHub Repository": {
+    "message": "GitHub リポジトリ",
+    "description": "Footer link label GitHub Repository"
+  },
+  "link.item.label.Releases (v1.0.4)": {
+    "message": "リリース (v1.0.4)",
+    "description": "Footer link label Releases"
+  },
+  "copyright": {
+    "message": "Copyright © 2026 OpenLabOps Maintainers. Apache-2.0 ライセンス。",
+    "description": "The footer copyright"
+  }
+}

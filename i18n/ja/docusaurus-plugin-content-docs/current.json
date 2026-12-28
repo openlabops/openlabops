@@ -1,0 +1,14 @@
+{
+  "version.label": {
+    "message": "Next",
+    "description": "The label for version current"
+  },
+  "sidebar.wikiSidebar.category.Design Concepts & Mechanisms": {
+    "message": "設計コンセプトとメカニズム",
+    "description": "The label for category Design Concepts & Mechanisms in sidebar wikiSidebar"
+  },
+  "sidebar.wikiSidebar.category.CLI Applications & Internals": {
+    "message": "CLI アプリケーションと内部構造",
+    "description": "The label for category CLI Applications & Internals in sidebar wikiSidebar"
+  }
+}

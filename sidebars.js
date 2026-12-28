@@ -13,6 +13,7 @@ const sidebars = {
         'concepts/boot-sync-and-lockout',
         'concepts/sensory-cmdb-decoupling',
         'concepts/zero-dep-runner-model',
+        'concepts/four-tier-layering',
       ],
     },
     'security',

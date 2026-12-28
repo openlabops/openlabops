@@ -8,12 +8,13 @@ sidebar_position: 6
 
 ## `[INV-01]` 零外部 Python 依賴
 
-所有控制平面引擎（`engine/*.py`）與端點工具（`tools/lib/*.py`）100% 使用 Python 3 標準庫撰寫（無 `pip`、`requests`、`pyyaml`、`paramiko`）：
+所有控制平面引擎（`engine/{core,ops,api,ui}/*.py`）與端點工具（`tools/lib/*.py`）100% 使用 Python 3 標準庫撰寫（無 `pip`、`requests`、`pyyaml`、`paramiko`）：
 
 * **YAML 解析**：`tools/lib/core/yaml_parser.py`
 * **Gitea REST API**：`tools/lib/core/gitea_api.py`（基於 `urllib.request`）
-* **終端 TUI**：`tools/lib/core/ui_curses.py` 與 `engine/bsd_dialog.py`（基於 `curses`）
-* **PTY SSH 自動化**：`engine/onboard.py`（基於 `pty`、`os`、`select`）
+* **終端 TUI**：`tools/lib/core/ui_curses.py`、`tools/lib/status_ui.py` 與 `engine/bsd_dialog.py`（基於 `curses`）
+* **PTY SSH 自動化**：`engine/ops/ssh_pty.py`（基於 `pty`、`os`、`select`）
+* **零 UI Headless JSON API**：`engine/api/cli.py` 與 `engine/api/resp.py`
 
 確保任何最小化安裝的 Linux 主機皆可開箱即用，不會發生 virtualenv 或套件版本漂移。
 

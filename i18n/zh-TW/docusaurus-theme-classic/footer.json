@@ -1,0 +1,58 @@
+{
+  "link.title.Wiki": {
+    "message": "Wiki 文件",
+    "description": "The title of the footer links column with title=Wiki"
+  },
+  "link.title.CLI Reference": {
+    "message": "CLI 指令參考",
+    "description": "The title of the footer links column with title=CLI Reference"
+  },
+  "link.title.Community": {
+    "message": "社群與資源",
+    "description": "The title of the footer links column with title=Community"
+  },
+  "link.item.label.Overview": {
+    "message": "總覽",
+    "description": "Footer link label Overview"
+  },
+  "link.item.label.Architecture": {
+    "message": "系統架構",
+    "description": "Footer link label Architecture"
+  },
+  "link.item.label.Security Policy": {
+    "message": "安全規範",
+    "description": "Footer link label Security Policy"
+  },
+  "link.item.label.Testing & Sandbox": {
+    "message": "測試與沙箱",
+    "description": "Footer link label Testing & Sandbox"
+  },
+  "link.item.label.Day-0 Initialization (lab-init)": {
+    "message": "Day-0 初始化 (lab-init)",
+    "description": "Footer link label lab-init"
+  },
+  "link.item.label.Node Onboarding & Discovery": {
+    "message": "節點納管與探勘",
+    "description": "Footer link label lab-node"
+  },
+  "link.item.label.Health & SSH Lifecycle": {
+    "message": "健康檢查與 SSH 生命週期",
+    "description": "Footer link label lab-status-and-ssh"
+  },
+  "link.item.label.Fleet Setup & Helpers": {
+    "message": "叢集部署與輔助工具",
+    "description": "Footer link label lab-fleet-ops"
+  },
+  "link.item.label.GitHub Repository": {
+    "message": "GitHub 倉庫",
+    "description": "Footer link label GitHub Repository"
+  },
+  "link.item.label.Releases (v1.0.4)": {
+    "message": "版本發行 (v1.0.4)",
+    "description": "Footer link label Releases"
+  },
+  "copyright": {
+    "message": "Copyright © 2026 OpenLabOps Maintainers. 採用 Apache-2.0 授權。",
+    "description": "The footer copyright"
+  }
+}

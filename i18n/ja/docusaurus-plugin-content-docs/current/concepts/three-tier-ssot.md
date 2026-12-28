@@ -12,15 +12,17 @@ OpenLabOps は不変のフレームワーク契約、サイト宣言パラメー
 
 | 層 | スコープ | 配置場所 | 可変性 |
 | :--- | :--- | :--- | :--- |
-| **Tier 1 (`core`)** | 不変フレームワーク契約、不変条件 (`[INV-01]`–`[INV-09]`)、標準鍵ロール | `conf/core.manifest.yml`, `schema/*.cue` | サイト横断で不変 |
-| **Tier 2 (`site`)** | クラスター名、ドメイン、Flat LAN サブネット、ゲートウェイ、Gitea エンドポイント | `conf/openlab.manifest.yml` (`lab-init` 中は `/tmp/lab_init_work_*`) | サイト固有 |
-| **Tier 3 (`node`)** | OS 分類事実 (`conf/nodes/*.json`) と CMDB テレメトリ (`node-information/node_*.json`) | `openlab-configs` | ホストごとに動的 |
+| **Tier 1 (`core`)** | 不変フレームワーク契約、不変条件（`[INV-01]`–`[INV-12]`）、標準鍵ロール | `conf/core.manifest.yml`, `schema/*.cue` | サイト横断で不変 |
+| **Tier 2 (`site`)** | クラスター名、ドメイン、Flat LAN サブネット、ゲートウェイ、Gitea エンドポイント、管理者/Ansible ユーザー | `conf/openlab.manifest.yml`（`lab-init` 中は `/tmp/lab_init_work_*`） | サイト固有 |
+| **Tier 3 (`node`)** | OS 分類事実（`conf/nodes/*.json`）と CMDB テレメトリ（`node-information/node_*.json`） | `openlab-configs` | ホストごとに動的 |
 
 ## ブラストラディウス・トークン隔離
 
-`lab-init` は CI ボットに Ansible Playbook の書き込み権限を与えず、4つのリポジトリへ権限を分割します：
+`lab-init` は CI ボットに Ansible Playbook の書き込み権限を与えず、厳格な `ci-bot` 権限境界を持つ 4つのリポジトリを作成します：
 
-1. **`<prefix>-operations`**: Playbook、Role、エンジン、CLI ツール（`ci-bot` は**読み取り専用**）。
-2. **`<prefix>-workflows`**: Gitea Actions ワークフロー（**読み取り / ディスパッチ**）。
-3. **`<prefix>-configs`**: CMDB `node-information/node_*.json`、パッケージ一覧（**テレメトリ書き込み**）。
-4. **`<prefix>-secrets`**: 公開鍵、エンドポイント鍵台帳、暗号化シークレット（**鍵ポリシー読み取り**）。
+1. **`<prefix>-operations`**：Playbook、Role、エンジン、CLI ツール（`ci-bot` は**読み取り専用**）。
+2. **`<prefix>-workflows`**：Gitea Actions ワークフローおよびコンポジットアクション（**読み取り / ディスパッチ**）。
+3. **`<prefix>-configs`**：CMDB `node-information/node_*.json`、パッケージ一覧、生成済みノードドキュメント（**テレメトリ書き込み**）。
+4. **`<prefix>-secrets`**：公開鍵、エンドポイント鍵台帳、管理対象シークレット（**鍵ポリシー読み取り**）。
+
+`ci-bot` は `<prefix>-operations` を変更できないため、万が一 CI トークンが漏洩しても Ansible Playbook に悪意あるタスクを注入することはできません。

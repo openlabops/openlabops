@@ -1,0 +1,14 @@
+{
+  "version.label": {
+    "message": "Next",
+    "description": "The label for version current"
+  },
+  "sidebar.wikiSidebar.category.Design Concepts & Mechanisms": {
+    "message": "設計理念與核心機制",
+    "description": "The label for category Design Concepts & Mechanisms in sidebar wikiSidebar"
+  },
+  "sidebar.wikiSidebar.category.CLI Applications & Internals": {
+    "message": "CLI 應用程式與內部原理",
+    "description": "The label for category CLI Applications & Internals in sidebar wikiSidebar"
+  }
+}

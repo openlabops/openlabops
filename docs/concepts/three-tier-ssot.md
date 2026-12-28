@@ -12,7 +12,7 @@ OpenLabOps separates immutable framework contracts, declarative site parameters,
 
 | Tier | Scope | Location | Mutability |
 | :--- | :--- | :--- | :--- |
-| **Tier 1 (`core`)** | Immutable framework contracts, invariants (`[INV-01]`–`[INV-09]`), canonical key roles | `conf/core.manifest.yml`, `schema/*.cue` | Immutable across sites |
+| **Tier 1 (`core`)** | Immutable framework contracts, invariants (`[INV-01]`–`[INV-12]`), canonical key roles | `conf/core.manifest.yml`, `schema/*.cue` | Immutable across sites |
 | **Tier 2 (`site`)** | Cluster name, domain, Flat LAN subnet, gateway, Gitea endpoint, admin/ansible users | `conf/openlab.manifest.yml` (or `/tmp/lab_init_work_*` during `lab-init`) | Site-specific |
 | **Tier 3 (`node`)** | OS classification facts (`conf/nodes/*.json`) & CMDB telemetry (`node-information/node_*.json`) | `openlab-configs` | Dynamic per host |
 

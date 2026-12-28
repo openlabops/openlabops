@@ -6,7 +6,7 @@ sidebar_position: 1
 
 # `lab-init` — Day-0 Initialization Commander
 
-**Entrypoint:** `bin/lab-init` → **Engine:** `engine/initialize.py`
+**Entrypoint:** `bin/lab-init` → **Layers:** `engine/initialize.py` (facade) → `engine/ops/{base,init,fed,deploy,rotate,ssh_pty,probe}.py` & `engine/ui/wiz.py`
 
 `lab-init` is OpenLabOps's interactive Day-0 cluster bootstrapper (inspired by `archinstall`). It guides operators through site intent collection, provisions the 4-repository Gitea federation, onboards target hosts using ephemeral bootstrap keys, rotates to permanent subnet-restricted SSH keys, and deploys the operations tool suite.
 
@@ -14,7 +14,7 @@ sidebar_position: 1
 
 ```bash
 lab-init [--lang {zh_TW,en_US,ja_JP}] [--manifest FILE] [--legacy-key FILE]
-         [--non-interactive] [--with-gitea-runner] [--with-remote-dev]
+         [--non-interactive] [--with-gitea-runner]
          [--skip-nodes HOSTS] [--include-appliances] [--include-endpoints]
 ```
 
@@ -27,9 +27,8 @@ lab-init [--lang {zh_TW,en_US,ja_JP}] [--manifest FILE] [--legacy-key FILE]
 | `--legacy-key FILE` | Legacy SSH private key path for mixed-scenario initial onboarding. |
 | `--non-interactive` | Run unattended without interactive TUI/CLI prompts. |
 | `--with-gitea-runner` | Configure and build the Gitea Act Runner container (`ansible-core`). |
-| `--with-remote-dev` | Provision the optional Remote-Dev container. |
 | `--skip-nodes HOSTS` | Comma-separated hostnames to skip during Day-0 onboarding. |
-| `--include-appliances` | Include appliance nodes (storage/virtualization) in Day-0 onboarding. |
+| `--include-appliances` | Include appliance nodes in Day-0 onboarding. |
 | `--include-endpoints` | Include endpoint workstations in Day-0 onboarding. |
 
 ## 6-Step Execution Lifecycle

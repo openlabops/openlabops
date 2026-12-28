@@ -47,6 +47,7 @@ const config = {
           routeBasePath: '/',
           sidebarPath: require.resolve('./sidebars.js'),
           editUrl: 'https://github.com/openlabops/openlabops/tree/wiki/',
+          editLocalizedFiles: true,
         },
         blog: false,
         theme: {
@@ -108,7 +109,7 @@ const config = {
                 href: 'https://github.com/openlabops/openlabops',
               },
               {
-                label: 'Releases (v1.0.0)',
+                label: 'Releases (v1.0.4)',
                 href: 'https://github.com/openlabops/openlabops/releases',
               },
             ],

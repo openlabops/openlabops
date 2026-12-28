@@ -8,12 +8,13 @@ sidebar_position: 6
 
 ## `[INV-01]` Zero External Python Dependencies
 
-All control-plane engines (`engine/*.py`) and endpoint CLI tools (`tools/lib/*.py`) run strictly on the Python 3 standard library (`NO pip`, `NO requests`, `NO pyyaml`, `NO paramiko`):
+All control-plane engines (`engine/{core,ops,api,ui}/*.py`) and endpoint CLI tools (`tools/lib/*.py`) run strictly on the Python 3 standard library (`NO pip`, `NO requests`, `NO pyyaml`, `NO paramiko`):
 
 * **YAML Parsing**: `tools/lib/core/yaml_parser.py`
 * **Gitea REST API**: `tools/lib/core/gitea_api.py` (built on `urllib.request`)
-* **Terminal UI**: `tools/lib/core/ui_curses.py` & `engine/bsd_dialog.py` (built on `curses`)
-* **PTY SSH Automation**: `engine/onboard.py` (built on `pty`, `os`, `select`)
+* **Terminal UI**: `tools/lib/core/ui_curses.py`, `tools/lib/status_ui.py`, & `engine/bsd_dialog.py` (built on `curses`)
+* **PTY SSH Automation**: `engine/ops/ssh_pty.py` (built on `pty`, `os`, `select`)
+* **Zero-UI Headless JSON API**: `engine/api/cli.py` & `engine/api/resp.py`
 
 This guarantees every `lab-*` CLI works out-of-the-box on minimal Linux distributions without virtualenv drift.
 

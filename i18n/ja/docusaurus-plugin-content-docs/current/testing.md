@@ -18,7 +18,7 @@ OpenLabOps はモック専用のバイパスを禁止し、実際の Linux コ�
 
 | レイヤー | コマンド / エントリーポイント | 検証対象 |
 | :--- | :--- | :--- |
-| **1. スキーマ＆構文** | `cue vet ./schema/` & `ansible-playbook --syntax-check` | ネットワーク CIDR、ロール・鍵不変条件、全 Ansible プレイブック構文 |
+| **1. スキーマ＆構文** | `cue vet ./schema/...` & `ansible-playbook --syntax-check` | ネットワーク CIDR、ロール・鍵不変条件、全 Ansible プレイブック構文 |
 | **2. ユニットテスト** | `python3 -m unittest discover -s tests/unit` | 組み込み YAML パーサー、i18n 完全性、`classifier.py`、SemVer・インジェクション防御 |
 | **3. マルチディストリビューション** | `lab-test --manual` / `lab-test --auto` | `mock-console`、`mock-gitea`、Act Runner、Arch/Debian/Alpine/Photon/Oracle コンテナ |
 | **4. Dagger DinD E2E** | `lab-test --dagger` (`tests/e2e/test_dagger.py`) | 隔離された DinD 環境での Day-0 導入と CLI 検証 |

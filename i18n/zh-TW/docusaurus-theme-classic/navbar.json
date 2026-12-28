@@ -1,0 +1,14 @@
+{
+  "title": {
+    "message": "OpenLabOps Wiki",
+    "description": "The title in the navbar"
+  },
+  "item.label.Documentation": {
+    "message": "技術文件",
+    "description": "Navbar item with label Documentation"
+  },
+  "item.label.GitHub": {
+    "message": "GitHub",
+    "description": "Navbar item with label GitHub"
+  }
+}
