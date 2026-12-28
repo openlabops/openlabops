@@ -112,7 +112,7 @@
         owner: root
         mode: '0755'
       become: true
-      ignore_errors: true
+      failed_when: false
 
     - name: 在目標節點更新 /etc/openlab/last_synced_commit
       ansible.builtin.copy:
@@ -121,7 +121,7 @@
         owner: root
         mode: '0644'
       become: true
-      ignore_errors: true
+      failed_when: false
 
     - name: 確保目標節點 /run/openlab 目錄存在
       ansible.builtin.file:
@@ -130,7 +130,7 @@
         owner: root
         mode: '0755'
       become: true
-      ignore_errors: true
+      failed_when: false
 
     - name: 建立目標節點 /run/openlab/synced_ok 解除門禁
       ansible.builtin.copy:
@@ -139,4 +139,4 @@
         owner: root
         mode: '0644'
       become: true
-      ignore_errors: true
+      failed_when: false

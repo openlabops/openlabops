@@ -54,7 +54,7 @@
         - "/tmp/node_{{ inventory_hostname }}.json"
         - "/tmp/audit-node.sh"
         - "/tmp/audit-node.py"
-      ignore_errors: true
+      failed_when: false
 
     - name: 部署 Linux 審計收集腳本 (Python 3)
       ansible.builtin.copy:

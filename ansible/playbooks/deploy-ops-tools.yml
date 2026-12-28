@@ -83,7 +83,7 @@
         state: present
         update_cache: yes
       when: ansible_facts['os_family'] == 'Archlinux'
-      ignore_errors: true
+      failed_when: false
 
     - name: 確保 Debian / Ubuntu 基礎套件就緒
       ansible.builtin.apt:
@@ -91,21 +91,21 @@
         state: present
         update_cache: yes
       when: ansible_facts['os_family'] == 'Debian'
-      ignore_errors: true
+      failed_when: false
 
     - name: 確保 RedHat / Oracle Linux / Fedora / Rocky 基礎套件就緒
       ansible.builtin.dnf:
         name: [python3, git, curl, rsync]
         state: present
       when: ansible_facts['os_family'] in ['RedHat', 'Rocky', 'AlmaLinux']
-      ignore_errors: true
+      failed_when: false
 
     - name: 確保 Photon OS 基礎套件就緒
       ansible.builtin.package:
         name: [python3, git, curl, rsync]
         state: present
       when: ansible_facts['os_family'] in ['PhotonOS', 'VMware Photon OS']
-      ignore_errors: true
+      failed_when: false
 
     - name: 確保 BSD 套件管理器與索引就緒
       ansible.builtin.raw: "rm -f /var/db/pkg/repo-*.sqlite-journal; TMPDIR=/var/tmp pkg update -q >/dev/null 2>&1 || (rm -f /var/db/pkg/repo-*.sqlite* && TMPDIR=/var/tmp pkg update -f -q) || true"
@@ -119,7 +119,7 @@
         state: present
         update_cache: yes
       when: ansible_facts['os_family'] == 'Alpine'
-      ignore_errors: true
+      failed_when: false
 
     # --------------------------------------------------------------------------
     # 2. 建立標準系統目錄結構

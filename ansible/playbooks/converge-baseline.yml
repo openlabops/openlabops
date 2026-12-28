@@ -93,7 +93,7 @@
         state: reloaded
       when:
         - docker_daemon_cfg is changed
-      ignore_errors: true
+      failed_when: false
 
     # --------------------------------------------------------------------------
     # 3. PhotonOS systemd-networkd standardization
@@ -151,7 +151,7 @@
         - (os_family | default('')) == 'PhotonOS'
       register: pkg_install_res
       changed_when: "'Installing:' in (pkg_install_res.stdout | default(''))"
-      ignore_errors: true
+      failed_when: false
 
     - name: Remove legacy PhotonOS packages per host
       ansible.builtin.command: "tdnf remove -y {{ photonos_legacy_remove[inventory_hostname] | join(' ') }}"
@@ -160,7 +160,7 @@
         - (os_family | default('')) == 'PhotonOS'
         - photonos_legacy_remove[inventory_hostname] is defined
       register: pkg_remove_res
-      ignore_errors: true
+      failed_when: false
 
     - name: Autoremove unused PhotonOS dependencies
       ansible.builtin.command: tdnf autoremove -y
@@ -168,7 +168,7 @@
         - apply_remove_legacy_pkgs | bool
         - (os_family | default('')) == 'PhotonOS'
         - photonos_legacy_remove[inventory_hostname] is defined
-      ignore_errors: true
+      failed_when: false
 
     # --------------------------------------------------------------------------
     # 5. Standardized sshd_config (validated before replacing)
