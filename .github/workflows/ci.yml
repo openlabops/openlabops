@@ -57,8 +57,7 @@ jobs:
           ANSIBLE_CONFIG: ansible/ansible.cfg
           ANSIBLE_LOCAL_TEMP: /tmp/ansible-tmp
         run: |
-          python3 -m pip install --upgrade pip "ansible-core>=2.18,<2.20"
-          ansible-galaxy collection install ansible.posix community.general
+          python3 -m pip install --upgrade pip "ansible==11.4.0"
           for pb in ansible/playbooks/*.yml; do
             ansible-playbook -i "localhost," --syntax-check "$pb"
           done
