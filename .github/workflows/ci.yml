@@ -16,10 +16,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Run Python syntax check
         run: |
@@ -55,8 +55,9 @@ jobs:
       - name: Install Ansible & run playbook syntax check
         env:
           ANSIBLE_CONFIG: ansible/ansible.cfg
+          ANSIBLE_LOCAL_TEMP: /tmp/ansible-tmp
         run: |
-          python3 -m pip install --upgrade pip ansible-core
+          python3 -m pip install --upgrade pip "ansible-core>=2.18,<2.20"
           ansible-galaxy collection install ansible.posix community.general
           for pb in ansible/playbooks/*.yml; do
             ansible-playbook -i "localhost," --syntax-check "$pb"
