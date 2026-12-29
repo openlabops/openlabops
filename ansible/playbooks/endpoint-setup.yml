@@ -46,7 +46,7 @@
       when: ansible_facts['os_family'] == 'Debian'
 
     - name: 確保 Arch Linux (含 Manjaro / EndeavourOS) 基礎套件就緒
-      ansible.builtin.pacman:
+      community.general.pacman:
         name:
           - python
           - git
@@ -82,7 +82,7 @@
       when: ansible_facts['os_family'] in ['PhotonOS', 'VMware Photon OS']
 
     - name: 確保 Alpine Linux 基礎套件就緒
-      ansible.builtin.apk:
+      community.general.apk:
         name:
           - python3
           - py3-pip
@@ -96,7 +96,7 @@
       when: ansible_facts['os_family'] == 'Alpine'
 
     - name: 確保 openSUSE / SLES 基礎套件就緒
-      ansible.builtin.zypper:
+      community.general.zypper:
         name:
           - python3
           - git

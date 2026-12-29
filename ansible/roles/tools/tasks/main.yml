@@ -8,7 +8,7 @@
 # 1. 確保目標節點基礎依賴就緒 (全發行版支援)
 # ------------------------------------------------------------------------------
 - name: 確保 Arch Linux 基礎套件就緒
-  ansible.builtin.pacman:
+  community.general.pacman:
     name: [python, git, curl, rsync]
     state: present
     update_cache: yes
